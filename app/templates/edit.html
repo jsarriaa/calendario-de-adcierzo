@@ -7,6 +7,7 @@
 
   <section class="sheet-page">
     <h2>{{ cal.title }}</h2>
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
     {% if nuevo %}<p class="note"><strong>Calendario creado.</strong> Guarda el enlace de edición: es la única forma de volver a cambiarlo. Nadie más debe tenerlo.</p>{% endif %}
     <label for="share">Enlace para {{ cal.recipient_name }}</label>
     <div class="linkbox"><input id="share" type="text" readonly value="{{ share_url }}"><button class="btn small" type="button" data-copy="share">Copiar</button></div>
@@ -20,11 +21,11 @@
     <ul class="door-list">
       {% for d in doors %}
       <li id="puerta-{{ d.day }}"><a href="/e/{{ cal.edit_token }}/d/{{ d.day }}">
-        <span class="d">{{ d.day }}</span>
+        <span class="d">{{ d.day }}<small aria-hidden="true">{{ sticker(d.day) }}</small></span>
         <span><span class="t">{{ d.title or DOOR_TYPES[d.type] }}</span>
           <span class="meta">{{ DOOR_TYPES[d.type] }}{% if d.media %}, con {{ {'image':'foto','audio':'audio','video':'vídeo'}[d.data.media_kind] }}{% endif %}. Se abre el {{ unlock_at[d.day].day }}/{{ unlock_at[d.day].month }}.</span>
         <span class="tags">{% if d.auto %}<span class="tag auto">idea automática</span>{% endif %}
-          {% if d.solved_at %}<span class="tag done">acertado</span>{% elif d.redeemed_at %}<span class="tag done">canjeado</span>{% elif d.opened_at %}<span class="tag done">abierta</span>{% endif %}</span></span>
+          {% if d.solved_at %}<span class="tag done">acertado</span>{% elif d.redeemed_at %}<span class="tag done">canjeado</span>{% elif d.opened_at %}<span class="tag done">abierta</span>{% endif %}{% if replies.get(d.day) %}<span class="tag reply">{{ replies[d.day] }} respuesta{{ 's' if replies[d.day] > 1 }}</span>{% endif %}</span></span>
       </a></li>
       {% endfor %}
     </ul>
@@ -32,13 +33,17 @@
 
   <section class="sheet-page" id="ajustes">
     <h2>Ajustes</h2>
-    <form method="post" action="/e/{{ cal.edit_token }}/ajustes">
+    <form method="post" enctype="multipart/form-data" action="/e/{{ cal.edit_token }}/ajustes">
       <div class="row">
         <div><label for="sender_name">Tu nombre</label><input id="sender_name" name="sender_name" type="text" required value="{{ cal.sender_name }}"></div>
         <div><label for="recipient_name">Su nombre</label><input id="recipient_name" name="recipient_name" type="text" required value="{{ cal.recipient_name }}"></div>
       </div>
       <label for="title">Título</label><input id="title" name="title" type="text" maxlength="80" value="{{ cal.title }}">
-      <label for="intro">Carta del sobre</label><textarea id="intro" name="intro" maxlength="2000">{{ cal.intro }}</textarea>
+      <label for="cover">Foto de portada<span class="help">Sale como polaroid al abrir el regalo, antes de la carta.</span></label>
+      {% if cover_url %}<div class="media-preview polaroid-mini"><img src="{{ cover_url }}" alt="Portada actual"></div>
+      <label class="check"><input type="checkbox" name="remove_cover" value="1"> Quitar la portada</label>{% endif %}
+      <input id="cover" name="cover" type="file" accept="image/*">
+      <label for="intro">La carta de bienvenida<span class="help">Se escribe sola, letra a letra, al abrir el regalo.</span></label><textarea id="intro" name="intro" maxlength="2000">{{ cal.intro }}</textarea>
       <div class="row">
         <div><label for="start_date">Primera puerta</label><input id="start_date" name="start_date" type="date" required value="{{ cal.start_date }}"></div>
         <div><label for="num_days">Número de puertas<span class="help">Si quitas puertas se borra su contenido.</span></label><input id="num_days" name="num_days" type="number" min="1" max="31" value="{{ cal.num_days }}"></div>
@@ -56,7 +61,7 @@
     </form>
     <hr style="border:0;border-top:1px solid #0002;margin:2rem 0 1rem">
     <form method="post" action="/e/{{ cal.edit_token }}/reiniciar" class="actions">
-      <button class="btn small ghost" type="submit">Marcar todas las puertas como no abiertas</button>
+      <button class="btn small ghost" type="submit">Reiniciar: puertas sin abrir y borrar sus respuestas</button>
     </form>
     <form method="post" action="/e/{{ cal.edit_token }}/borrar" class="actions">
       <label for="confirm" style="margin:0">Para borrar el calendario y todos sus archivos, escribe «borrar»</label>
@@ -65,5 +70,5 @@
     </form>
   </section>
 </main>
-<script src="/static/js/edit.js?v=1"></script>
+<script src="/static/js/edit.js?v=2"></script>
 {% endblock %}

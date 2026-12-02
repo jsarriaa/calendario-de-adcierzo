@@ -7,13 +7,32 @@ from zoneinfo import ZoneInfo
 DOOR_TYPES = {
     "carta": "Carta / mensaje",
     "foto": "Foto",
+    "fotos": "Varias fotos (como stories)",
+    "puzzle": "Puzzle con una foto",
     "audio": "Nota de voz",
     "video": "Vídeo",
     "cancion": "Canción (enlace)",
     "vale": "Vale canjeable",
+    "rasca": "Rasca triple (premio seguro)",
     "acertijo": "Acertijo",
+    "numero": "Número secreto",
+    "mision": "Misión (te responde)",
     "final": "Gran final",
 }
+
+# Cómo se abre la puerta antes de ver lo que hay dentro
+GESTURES = {
+    "auto": "Automático (cada día uno distinto)",
+    "lazo": "Tirar del lazo",
+    "deslizar": "Deslizar",
+    "mantener": "Mantener pulsado",
+    "toques": "Tocar 5 veces",
+    "ninguno": "Ninguno, se abre directamente",
+}
+_GESTURE_CYCLE = ["lazo", "deslizar", "mantener", "toques"]
+
+# Cómo aparece una foto
+REVEALS = {"normal": "Se ve directamente", "rascar": "Hay que rascarla", "polaroid": "Polaroid que se revela al frotar"}
 
 THEMES = {
     "navidad": "Navidad clásica",
@@ -23,6 +42,32 @@ THEMES = {
 }
 
 RELATIONS = {"pareja": "Mi pareja", "amistad": "Un amigo o amiga", "familia": "Alguien de mi familia"}
+
+# Una pegatina por día para el álbum
+STICKERS = ["🎄", "⛄", "🎁", "🦌", "⭐", "🔔", "🧦", "🍪", "☕", "🕯️", "❄️", "🎅", "🧣", "🍫", "🎶", "💌",
+            "🌟", "🎀", "🧤", "🏔️", "🍊", "🌰", "🦔", "🎆", "🍷", "🛷", "🪵", "🫖", "🐧", "🌙", "💫"]
+
+MAX_PHOTOS = 10
+MAX_RESPONSES = 6
+
+
+def sticker(day: int) -> str:
+    return STICKERS[(day - 1) % len(STICKERS)]
+
+
+def gesture(door: dict) -> str:
+    g = door["data"].get("gesture") or "auto"
+    if g != "auto":
+        return g if g in GESTURES else "lazo"
+    if door["type"] == "final":
+        return "lazo"
+    return _GESTURE_CYCLE[(door["day"] - 1) % len(_GESTURE_CYCLE)]
+
+
+def reveal(door: dict) -> str:
+    d = door["data"]
+    r = d.get("reveal") or ("rascar" if d.get("scratch") else "normal")
+    return r if r in REVEALS else "normal"
 
 
 # ---------------------------------------------------------------- fechas
@@ -71,39 +116,41 @@ def song_embed(url: str) -> str | None:
 
 FILLERS = {
     "pareja": [
-        ("vale", "Vale por un desayuno en la cama", "Tú eliges el día. Yo pongo el café (y lo que haga falta)."),
+        ("rasca", "Vale por un desayuno en la cama", "Tú eliges el día. Yo pongo el café (y lo que haga falta)."),
         ("carta", "Una cosa que me encanta de ti", "Cómo te ríes cuando intentas no reírte. No cambies nunca."),
+        ("mision", "Misión del día", "Hazte un selfie con cara de sorpresa y mándamelo. Quiero ver cómo estás ahora mismo."),
         ("vale", "Vale por un masaje", "Veinte minutos, sin prisas y sin mirar el móvil."),
-        ("carta", "Reto del día", "Hoy mándame una foto de algo que te haya hecho sonreír."),
-        ("vale", "Vale por una peli elegida por ti", "Sin quejas por mi parte. Palomitas incluidas."),
         ("carta", "Pequeño recuerdo", "¿Te acuerdas de la primera vez que nos reímos hasta llorar? Yo sí."),
+        ("rasca", "Vale por una peli elegida por ti", "Sin quejas por mi parte. Palomitas incluidas."),
+        ("mision", "Misión del día", "Mándame una foto de algo que hoy te haya hecho sonreír."),
         ("vale", "Vale por una cena sorpresa", "Yo cocino o yo invito. Tú solo apareces."),
         ("carta", "Plan para hoy", "Esta noche: manta, sofá y cero planes. Es una orden."),
-        ("vale", "Vale por un abrazo de 30 segundos", "Canjeable en cualquier momento, sin aviso previo."),
+        ("rasca", "Vale por un abrazo de 30 segundos", "Canjeable en cualquier momento, sin aviso previo."),
+        ("mision", "Pregunta del día", "Si pudiéramos repetir un día juntos, ¿cuál elegirías? Contéstame aquí."),
         ("carta", "Algo que quiero hacer contigo", "Un viaje pequeño, aunque sea de un día. Tú eliges destino."),
         ("vale", "Vale por un 'tienes razón'", "Úsalo con cabeza, solo hay uno."),
         ("carta", "Mitad del camino", "Ya llevamos medio calendario. Lo mejor está por llegar."),
-        ("vale", "Vale por un paseo sin rumbo", "Bufanda, chocolate caliente y a andar."),
-        ("carta", "Pregunta del día", "Si pudiéramos repetir un día juntos, ¿cuál elegirías?"),
+        ("rasca", "Vale por un paseo sin rumbo", "Bufanda, chocolate caliente y a andar."),
+        ("mision", "Misión del día", "Busca la foto más antigua que tengas de los dos y mándamela."),
         ("vale", "Vale por librarte de una tarea", "La que menos te apetezca. Me la quedo yo."),
         ("carta", "Gracias", "Por aguantar mis manías y quererme igual."),
     ],
     "amistad": [
-        ("vale", "Vale por un café a mi cuenta", "Cuando quieras y donde quieras."),
+        ("rasca", "Vale por un café a mi cuenta", "Cuando quieras y donde quieras."),
         ("carta", "Recuerdo compartido", "¿Te acuerdas de aquel plan que salió fatal y fue el mejor? Yo sí."),
+        ("mision", "Misión del día", "Mándame la canción que más hayas escuchado este año."),
         ("vale", "Vale por un favor sin preguntas", "Mudanzas incluidas (con moderación)."),
-        ("carta", "Reto del día", "Mándame la canción que más hayas escuchado este año."),
-        ("vale", "Vale por una tarde de juegos", "Tú pones el juego, yo las ganas de perder."),
-        ("carta", "Pregunta del día", "¿Qué plan haríamos si mañana fuera fiesta?"),
+        ("rasca", "Vale por una tarde de juegos", "Tú pones el juego, yo las ganas de perder."),
+        ("mision", "Pregunta del día", "¿Qué plan haríamos si mañana fuera fiesta? Contéstame aquí."),
         ("vale", "Vale por una peli elegida por ti", "Aunque sea mala. Sobre todo si es mala."),
         ("carta", "Gracias", "Por estar siempre, aunque no hablemos todos los días."),
     ],
     "familia": [
-        ("vale", "Vale por una comida juntos", "Tú eliges el sitio."),
+        ("rasca", "Vale por una comida juntos", "Tú eliges el sitio."),
         ("carta", "Un recuerdo", "Hoy me he acordado de cuando era pequeño y me contabas historias."),
         ("vale", "Vale por una llamada larga", "Sin prisas, para contarnos todo."),
-        ("carta", "Reto del día", "Busca una foto antigua de los dos y mándamela."),
-        ("vale", "Vale por un recado hecho por mí", "El que menos te apetezca."),
+        ("mision", "Misión del día", "Busca una foto antigua de los dos y mándamela."),
+        ("rasca", "Vale por un recado hecho por mí", "El que menos te apetezca."),
         ("carta", "Gracias", "Por todo lo que no siempre digo en voz alta."),
     ],
 }
@@ -119,9 +166,9 @@ def _anchor_day(a24: int, n: int) -> int:
 def generate_doors(answers: dict, num_days: int, relation: str = "pareja") -> list[dict]:
     """Convierte las respuestas del cuestionario en la lista de puertas inicial.
 
-    Estructura (en un calendario de 24): día 1 vuestra historia, día 4 vuestra canción,
-    día 7 un vale, día 10 un acertijo, día 15 un secreto y el último día el gran final.
-    El resto se rellena con ideas automáticas que el creador puede cambiar.
+    Estructura (en un calendario de 24): día 1 vuestra historia, día 3 un número secreto, día 4
+    vuestra canción, día 7 un vale, día 10 un acertijo, día 15 un secreto y el último día el gran
+    final. El resto se rellena con ideas automáticas que el creador puede cambiar.
     """
     a = {k: (v or "").strip() if isinstance(v, str) else v for k, v in answers.items()}
     to = a.get("recipient_name") or "ti"
@@ -134,7 +181,6 @@ def generate_doors(answers: dict, num_days: int, relation: str = "pareja") -> li
         if day not in doors and day <= num_days:
             doors[day] = {"day": day, "auto": 0, "data": {}, "title": "", "body": "", **door}
 
-    # El final siempre ocupa el último día
     doors[num_days] = {
         "day": num_days, "type": "final", "auto": 0 if a.get("final_letter") else 1, "data": {},
         "title": "El gran final",
@@ -145,6 +191,10 @@ def generate_doors(answers: dict, num_days: int, relation: str = "pareja") -> li
     else:
         place(1, {"type": "carta", "title": "Empieza la cuenta atrás", "auto": 1,
                   "body": f"Cada día se abrirá una puerta nueva, {to}. Vuelve mañana."})
+    number = parse_number(a.get("number"))
+    if a.get("number_q") and number:
+        place(3, {"type": "numero", "title": "Un número secreto", "body": a["number_q"],
+                  "data": {"number": number, "reward": a.get("number_reward", "")}})
     if a.get("song_url"):
         place(4, {"type": "cancion", "title": "Nuestra canción", "body": a.get("song_note", ""),
                   "data": {"url": a["song_url"]}})
@@ -168,15 +218,36 @@ def generate_doors(answers: dict, num_days: int, relation: str = "pareja") -> li
     return [doors[d] for d in sorted(doors)]
 
 
+def parse_number(value) -> int | None:
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if 1 <= n <= 10 else None
+
+
 # ---------------------------------------------------------------- lo que ve quien abre
 
-def media_url(cal_id: str, door: dict) -> str | None:
-    return f"/m/{cal_id}/{door['media']}" if door.get("media") else None
+def media_url(cal_id: str, door_or_name) -> str | None:
+    name = door_or_name.get("media") if isinstance(door_or_name, dict) else door_or_name
+    return f"/m/{cal_id}/{name}" if name else None
 
 
-def public_door(cal, door: dict, all_doors: list[dict], now: datetime | None = None, preview: bool = False) -> dict:
-    """Contenido de una puerta ya abierta. Nunca incluye las respuestas de los acertijos."""
+def door_images(door: dict) -> list[str]:
+    """Nombres de las fotos de una puerta (la principal y las de tipo stories)."""
+    names = []
+    if door.get("media") and door["data"].get("media_kind") == "image":
+        names.append(door["media"])
+    names += door["data"].get("photos", [])
+    return names
+
+
+def public_door(cal, door: dict, all_doors: list[dict], now: datetime | None = None, preview: bool = False,
+                responses: list[dict] | None = None) -> dict:
+    """Contenido de una puerta ya abierta. Nunca incluye respuestas de acertijos ni números secretos
+    que todavía no se han jugado."""
     d = door["data"]
+    responses = responses or []
     out = {
         "day": door["day"],
         "type": door["type"],
@@ -184,14 +255,19 @@ def public_door(cal, door: dict, all_doors: list[dict], now: datetime | None = N
         "body": door["body"],
         "media": media_url(cal["id"], door),
         "media_kind": d.get("media_kind"),
-        "scratch": bool(d.get("scratch")),
+        "reveal": reveal(door),
+        "gesture": gesture(door),
+        "sticker": sticker(door["day"]),
     }
-    if door["type"] == "cancion":
+    t = door["type"]
+    if t == "cancion":
         out["url"] = d.get("url", "")
         out["embed"] = song_embed(d.get("url", ""))
-    elif door["type"] == "vale":
+    elif t in ("vale", "rasca"):
         out["redeemed_at"] = door.get("redeemed_at")
-    elif door["type"] == "acertijo":
+    elif t == "fotos":
+        out["photos"] = [media_url(cal["id"], n) for n in d.get("photos", [])]
+    elif t == "acertijo":
         out["hint"] = d.get("hint", "")
         out["solved"] = bool(door.get("solved_at"))
         if out["solved"]:
@@ -199,12 +275,28 @@ def public_door(cal, door: dict, all_doors: list[dict], now: datetime | None = N
         else:
             out["media"] = None  # la imagen de premio solo tras acertar
             out["media_kind"] = None
-    elif door["type"] == "final":
+    elif t == "numero":
+        guess = next((r for r in responses if r["kind"] == "numero"), None)
+        out["played"] = guess is not None
+        if guess:
+            out["guess"] = int(guess["text"])
+            out["secret"] = d.get("number")
+            out["reward"] = d.get("reward", "")
+        else:
+            out["media"] = None
+            out["media_kind"] = None
+    elif t == "mision":
+        out["responses"] = [{"text": r["text"], "media": media_url(cal["id"], r["media"]), "at": r["created_at"]}
+                            for r in responses if r["kind"] in ("texto", "foto")]
+    elif t == "final":
         gallery = []
         for o in all_doors:
-            if (o["day"] < door["day"] and o.get("media") and o["data"].get("media_kind") == "image"
-                    and o["type"] != "acertijo" and (preview or is_unlocked(cal, o["day"], now))):
-                gallery.append({"src": media_url(cal["id"], o), "day": o["day"], "title": o["title"]})
+            if o["day"] >= door["day"] or o["type"] in ("acertijo", "numero"):
+                continue
+            if not (preview or is_unlocked(cal, o["day"], now)):
+                continue
+            for name in door_images(o):
+                gallery.append({"src": media_url(cal["id"], name), "day": o["day"], "title": o["title"]})
         out["gallery"] = gallery
     return out
 

@@ -16,13 +16,31 @@
   if (!type) return;
 
   const labels = {
-    title: { vale: "Qué vale (ej.: «Vale por una cena»)", acertijo: "Título", final: "Título del final" },
-    body: { acertijo: "La pregunta del acertijo", vale: "Condiciones o detalles", foto: "Pie de foto", audio: "Texto que acompaña al audio",
-      video: "Texto que acompaña al vídeo", cancion: "Por qué esta canción", final: "Tu carta final" },
-    file: { foto: "Foto", audio: "Nota de voz o audio", video: "Vídeo", acertijo: "Foto de premio (se ve al acertar)",
-      carta: "Foto (opcional)", vale: "Imagen (opcional)", final: "Foto (opcional). Las fotos de los días anteriores se muestran solas." },
+    title: { vale: "Qué vale (ej.: «Vale por una cena»)", rasca: "El premio (ej.: «Vale por una cena»)", acertijo: "Título",
+      numero: "Título", final: "Título del final", mision: "Título" },
+    body: { acertijo: "La pregunta del acertijo", vale: "Condiciones o detalles", rasca: "Condiciones o detalles",
+      foto: "Pie de foto", fotos: "Texto que acompaña a las fotos", puzzle: "Texto que se ve al terminar el puzzle",
+      audio: "Texto que acompaña al audio", video: "Texto que acompaña al vídeo", cancion: "Por qué esta canción",
+      numero: "La pregunta (ej.: «Del 1 al 10, ¿cuánto me haces reír?»)", mision: "La misión o la pregunta que le haces",
+      final: "Tu carta final" },
+    file: { foto: "Foto", puzzle: "Foto del puzzle", audio: "Nota de voz o audio", video: "Vídeo",
+      acertijo: "Foto de premio (se ve al acertar)", numero: "Foto de premio (se ve después de apostar)",
+      carta: "Foto (opcional)", vale: "Imagen (opcional)", rasca: "Imagen (opcional, se ve tras rascar)",
+      final: "Foto (opcional). Las fotos de los días anteriores se muestran solas." },
+    reward: { numero: "Lo que verá después de apostar" },
   };
-  const defaults = { title: "Título", body: "Texto", file: "Archivo" };
+  const defaults = { title: "Título", body: "Texto", file: "Archivo", reward: "Lo que verá al acertar" };
+  const help = {
+    carta: "Un texto, con una foto si quieres.",
+    foto: "Una foto. Puede verse directamente, tener que rascarla o revelarse como una polaroid.",
+    fotos: "Varias fotos que se pasan tocando la pantalla.",
+    puzzle: "La foto aparece desordenada en 9 piezas; tiene que recomponerla intercambiándolas.",
+    rasca: "Tres casillas para rascar que siempre dan premio. Después puede canjear el vale.",
+    numero: "Apuesta un número del 1 al 10 y luego ve el tuyo. Verás su apuesta aquí.",
+    mision: "Le pides algo y puede contestarte con texto o con una foto. Verás sus respuestas aquí.",
+    vale: "Un vale que canjea con un botón. Verás aquí cuándo lo ha canjeado.",
+    acertijo: "Tiene que acertar la respuesta para ver el premio.",
+  };
 
   function sync() {
     const t = type.value;
@@ -32,6 +50,8 @@
       if (l) l.firstChild.textContent = labels[key][t] || defaults[key];
     }
     document.getElementById("answers").required = t === "acertijo";
+    document.getElementById("number").required = t === "numero";
+    document.getElementById("type-help").textContent = help[t] || "";
   }
   type.addEventListener("change", sync);
   sync();

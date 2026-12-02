@@ -3,11 +3,31 @@
 {% block theme %}{{ cal.theme }}{% endblock %}
 {% block body %}
 {% set d = door.data %}
+{% set cur_reveal = d.reveal or ('rascar' if d.scratch else 'normal') %}
 <main class="page">
   <div class="topbar"><a class="brand" href="/e/{{ cal.edit_token }}#puerta-{{ door.day }}">Volver a las puertas</a></div>
+
+  {% if responses %}
+  <section class="sheet-page" aria-labelledby="resp-h">
+    <h2 id="resp-h">Lo que te ha contestado {{ cal.recipient_name }}</h2>
+    <ul class="replies">
+      {% for r in responses %}
+      <li>
+        {% if r.kind == 'numero' %}<p>Apostó por el <strong>{{ r.text }}</strong>{% if d.number %} (tu número era el {{ d.number }}){% endif %}.</p>
+        {% else %}
+          {% if r.url %}<img src="{{ r.url }}" alt="Foto enviada por {{ cal.recipient_name }}">{% endif %}
+          {% if r.text %}<p>{{ r.text }}</p>{% endif %}
+        {% endif %}
+        <span class="help">{{ r.created_at[:16] | replace('T', ' ') }} (UTC)</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   <form class="sheet-page" method="post" enctype="multipart/form-data" action="/e/{{ cal.edit_token }}/d/{{ door.day }}" id="door-form">
-    <h2>Puerta {{ door.day }}</h2>
-    <p class="lead">Se abre el {{ unlock_at.day }}/{{ unlock_at.month }}/{{ unlock_at.year }} a medianoche.</p>
+    <h2>Puerta {{ door.day }} <span aria-hidden="true">{{ sticker(door.day) }}</span></h2>
+    <p class="lead">Se abre el {{ unlock_at.day }}/{{ unlock_at.month }}/{{ unlock_at.year }} a medianoche. Al abrirla, {{ cal.recipient_name }} gana la pegatina {{ sticker(door.day) }} para su álbum.</p>
     {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
 
     <label for="type">Qué hay detrás</label>
@@ -15,6 +35,12 @@
       {% for k, v in DOOR_TYPES.items() %}
       {% if k != 'final' or door.day == cal.num_days %}<option value="{{ k }}" {% if door.type == k %}selected{% endif %}>{{ v }}</option>{% endif %}
       {% endfor %}
+    </select>
+    <p class="help" id="type-help" aria-live="polite"></p>
+
+    <label for="gesture">Cómo se abre<span class="help">El gesto que tiene que hacer antes de ver el contenido.</span></label>
+    <select id="gesture" name="gesture">
+      {% for k, v in GESTURES.items() %}<option value="{{ k }}" {% if (d.gesture or 'auto') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
     </select>
 
     <label for="title" data-label-for="title">Título</label>
@@ -33,11 +59,31 @@
       <input id="answers" name="answers" type="text" value="{{ (d.answers or []) | join(' | ') }}">
       <label for="hint">Pista (opcional)</label>
       <input id="hint" name="hint" type="text" value="{{ d.hint or '' }}">
-      <label for="reward">Lo que verá al acertar</label>
+    </div>
+
+    <div data-show="numero">
+      <label for="number">Tu número secreto<span class="help">Del 1 al 10. Ella apuesta un número y después ve el tuyo.</span></label>
+      <input id="number" name="number" type="number" min="1" max="10" value="{{ d.number or '' }}" style="max-width:8rem">
+    </div>
+
+    <div data-show="acertijo numero">
+      <label for="reward" data-label-for="reward">Lo que verá al acertar</label>
       <textarea id="reward" name="reward" rows="3">{{ d.reward or '' }}</textarea>
     </div>
 
-    <div data-show="carta foto audio video vale acertijo final">
+    <div data-show="fotos">
+      <label for="photos">Fotos<span class="help">Hasta {{ max_photos }}. Se pasan tocando, como las stories de Instagram, en el orden en que las subas.</span></label>
+      {% if photo_urls %}
+      <div class="thumbs">
+        {% for name, url in photo_urls %}
+        <label class="thumb"><img src="{{ url }}" alt="Foto {{ loop.index }}"><span><input type="checkbox" name="remove_photos" value="{{ name }}"> Quitar</span></label>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <input id="photos" name="photos" type="file" accept="image/*" multiple>
+    </div>
+
+    <div data-show="carta foto puzzle audio video vale rasca acertijo numero final">
       <label for="file" data-label-for="file">Archivo</label>
       {% if media_url %}
         <div class="media-preview">
@@ -57,7 +103,10 @@
     </div>
 
     <div data-show="foto">
-      <label class="check"><input type="checkbox" name="scratch" value="1" {% if d.scratch %}checked{% endif %}> Que tenga que rascar para ver la foto</label>
+      <label for="reveal">Cómo aparece la foto</label>
+      <select id="reveal" name="reveal">
+        {% for k, v in REVEALS.items() %}<option value="{{ k }}" {% if cur_reveal == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select>
     </div>
 
     <div class="actions">
@@ -66,5 +115,5 @@
     </div>
   </form>
 </main>
-<script src="/static/js/edit.js?v=1"></script>
+<script src="/static/js/edit.js?v=2"></script>
 {% endblock %}

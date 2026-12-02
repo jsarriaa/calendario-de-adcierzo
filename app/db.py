@@ -36,7 +36,21 @@ CREATE TABLE IF NOT EXISTS doors (
     redeemed_at TEXT,
     PRIMARY KEY (calendar_id, day)
 );
+CREATE TABLE IF NOT EXISTS responses (           -- lo que contesta quien recibe el calendario
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    day         INTEGER NOT NULL,
+    kind        TEXT NOT NULL,               -- texto | foto | numero
+    text        TEXT NOT NULL DEFAULT '',
+    media       TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS responses_by_door ON responses (calendar_id, day);
 """
+
+MIGRATIONS = [
+    ("calendars", "cover", "ALTER TABLE calendars ADD COLUMN cover TEXT"),
+]
 
 
 def connect() -> sqlite3.Connection:
@@ -51,6 +65,10 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        for table, column, sql in MIGRATIONS:
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                conn.execute(sql)
 
 
 @contextmanager
@@ -85,3 +103,11 @@ def door_dict(row) -> dict:
     d = dict(row)
     d["data"] = json.loads(d.get("data") or "{}")
     return d
+
+
+def get_responses(conn, cal_id: str, day: int | None = None) -> list[dict]:
+    if day is None:
+        rows = conn.execute("SELECT * FROM responses WHERE calendar_id = ? ORDER BY id", (cal_id,))
+    else:
+        rows = conn.execute("SELECT * FROM responses WHERE calendar_id = ? AND day = ? ORDER BY id", (cal_id, day))
+    return [dict(r) for r in rows]

@@ -15,7 +15,8 @@ BASE = Path(__file__).resolve().parent
 app = FastAPI(title="Adviento", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
-templates.env.globals.update(THEMES=logic.THEMES, DOOR_TYPES=logic.DOOR_TYPES, RELATIONS=logic.RELATIONS)
+templates.env.globals.update(THEMES=logic.THEMES, DOOR_TYPES=logic.DOOR_TYPES, RELATIONS=logic.RELATIONS,
+                             GESTURES=logic.GESTURES, REVEALS=logic.REVEALS, sticker=logic.sticker)
 
 db.init()
 
@@ -181,14 +182,17 @@ async def new_create(request: Request):
 # ---------------------------------------------------------------- editor
 
 @app.get("/e/{token}", response_class=HTMLResponse)
-def edit(request: Request, token: str, nuevo: int = 0):
+def edit(request: Request, token: str, nuevo: int = 0, error: str = ""):
     with db.tx() as conn:
         cal = load_by_token(conn, token)
         doors = db.get_doors(conn, cal["id"])
+        replies: dict[int, int] = {}
+        for r in db.get_responses(conn, cal["id"]):
+            replies[r["day"]] = replies.get(r["day"], 0) + 1
     base = config.PUBLIC_URL or str(request.base_url).rstrip("/")
     resp = templates.TemplateResponse(request, "edit.html", {
         "cal": cal, "doors": doors, "share_url": f"{base}/c/{cal['id']}", "edit_url": f"{base}/e/{token}",
-        "nuevo": nuevo, "unlocked": {d["day"]: logic.is_unlocked(cal, d["day"]) for d in doors},
+        "nuevo": nuevo, "error": error, "replies": replies, "cover_url": logic.media_url(cal["id"], cal["cover"]), "unlocked": {d["day"]: logic.is_unlocked(cal, d["day"]) for d in doors},
         "unlock_at": {d["day"]: logic.unlock_at(cal, d["day"]) for d in doors}})
     set_cookie(resp, editor_cookie(cal["id"]), token)
     return resp
@@ -200,17 +204,32 @@ async def edit_settings(
     sender_name: str = Form(...), recipient_name: str = Form(...), title: str = Form(""), intro: str = Form(""),
     start_date: str = Form(...), num_days: int = Form(...), theme: str = Form("navidad"),
     password: str = Form(""), remove_password: str = Form(""), password_hint: str = Form(""),
+    cover: UploadFile | None = File(None), remove_cover: str = Form(""),
 ):
     num_days = clamp_days(num_days)
     start = parse_start(start_date)
     with db.tx() as conn:
         cal = load_by_token(conn, token)
+        new_cover = cal["cover"]
+        if remove_cover:
+            media.delete(cal["id"], cal["cover"])
+            new_cover = None
+        if cover is not None and cover.filename:
+            try:
+                name, kind = await media.save_upload(cal["id"], cover)
+            except media.MediaError as e:
+                return RedirectResponse(f"/e/{token}?error={e}#ajustes", status_code=303)
+            if kind != "image":
+                media.delete(cal["id"], name)
+                return RedirectResponse(f"/e/{token}?error=La+portada+tiene+que+ser+una+foto#ajustes", status_code=303)
+            media.delete(cal["id"], cal["cover"])
+            new_cover = name
         fields = {
             "sender_name": sender_name.strip() or cal["sender_name"],
             "recipient_name": recipient_name.strip() or cal["recipient_name"],
             "title": title.strip() or cal["title"], "intro": intro.strip(), "start_date": start,
             "num_days": num_days, "theme": theme if theme in logic.THEMES else cal["theme"],
-            "password_hint": password_hint.strip(),
+            "password_hint": password_hint.strip(), "cover": new_cover,
         }
         if remove_password:
             fields["password_hash"] = None
@@ -233,7 +252,7 @@ def resize(conn, cal, n: int):
 
     def drop(day):
         if day in doors:
-            media.delete(cid, doors[day]["media"])
+            delete_door_files(conn, cid, doors[day])
             conn.execute("DELETE FROM doors WHERE calendar_id = ? AND day = ?", (cid, day))
             del doors[day]
 
@@ -249,15 +268,35 @@ def resize(conn, cal, n: int):
     insert_doors(conn, cid, fillers)
 
 
+def delete_responses(conn, cid: str, day: int | None = None):
+    for r in db.get_responses(conn, cid, day):
+        media.delete(cid, r["media"])
+    if day is None:
+        conn.execute("DELETE FROM responses WHERE calendar_id = ?", (cid,))
+    else:
+        conn.execute("DELETE FROM responses WHERE calendar_id = ? AND day = ?", (cid, day))
+
+
+def delete_door_files(conn, cid: str, door: dict):
+    media.delete(cid, door["media"])
+    for name in door["data"].get("photos", []):
+        media.delete(cid, name)
+    delete_responses(conn, cid, door["day"])
+
+
 @app.get("/e/{token}/d/{day}", response_class=HTMLResponse)
 def edit_door(request: Request, token: str, day: int, error: str = ""):
     with db.tx() as conn:
         cal = load_by_token(conn, token)
         door = db.get_door(conn, cal["id"], day)
+        responses = db.get_responses(conn, cal["id"], day)
     if not door:
         raise HTTPException(404, "Esa puerta no existe.")
     return templates.TemplateResponse(request, "door_edit.html", {
         "cal": cal, "door": door, "media_url": logic.media_url(cal["id"], door), "error": error,
+        "responses": [{**r, "url": logic.media_url(cal["id"], r["media"])} for r in responses],
+        "photo_urls": [(n, logic.media_url(cal["id"], n)) for n in door["data"].get("photos", [])],
+        "max_photos": logic.MAX_PHOTOS,
         "max_mb": config.MAX_UPLOAD_MB, "unlock_at": logic.unlock_at(cal, day)})
 
 
@@ -265,8 +304,10 @@ def edit_door(request: Request, token: str, day: int, error: str = ""):
 async def save_door(
     token: str, day: int,
     type: str = Form(...), title: str = Form(""), body: str = Form(""), url: str = Form(""),
-    answers: str = Form(""), hint: str = Form(""), reward: str = Form(""), scratch: str = Form(""),
+    answers: str = Form(""), hint: str = Form(""), reward: str = Form(""), reveal: str = Form("normal"),
+    gesture: str = Form("auto"), number: str = Form(""),
     remove_media: str = Form(""), file: UploadFile | None = File(None),
+    photos: list[UploadFile] | None = File(None), remove_photos: list[str] = Form([]),
 ):
     if type not in logic.DOOR_TYPES:
         raise HTTPException(400, "Tipo de puerta desconocido.")
@@ -278,6 +319,9 @@ async def save_door(
         if type == "final" and day != cal["num_days"]:
             return RedirectResponse(f"/e/{token}/d/{day}?error=El+gran+final+solo+puede+ir+en+la+última+puerta",
                                     status_code=303)
+        def fail(msg):
+            return RedirectResponse(f"/e/{token}/d/{day}?error={msg}", status_code=303)
+
         data = dict(door["data"])
         new_media = door["media"]
         if remove_media:
@@ -288,17 +332,51 @@ async def save_door(
             try:
                 name, kind = await media.save_upload(cal["id"], file)
             except media.MediaError as e:
-                return RedirectResponse(f"/e/{token}/d/{day}?error={e}", status_code=303)
+                return fail(e)
             media.delete(cal["id"], door["media"])
             new_media, data["media_kind"] = name, kind
-        data["scratch"] = bool(scratch)
+        # varias fotos (stories)
+        kept = [n for n in data.get("photos", []) if n not in set(remove_photos)]
+        for n in set(data.get("photos", [])) - set(kept):
+            media.delete(cal["id"], n)
+        for up in photos or []:
+            if not up.filename:
+                continue
+            if len(kept) >= logic.MAX_PHOTOS:
+                break
+            try:
+                name, kind = await media.save_upload(cal["id"], up)
+            except media.MediaError as e:
+                data["photos"] = kept
+                conn.execute("UPDATE doors SET data = ? WHERE calendar_id = ? AND day = ?",
+                             (json.dumps(data, ensure_ascii=False), cal["id"], day))
+                return fail(e)
+            if kind != "image":
+                media.delete(cal["id"], name)
+                continue
+            kept.append(name)
+        if type != "fotos":
+            for n in kept:
+                media.delete(cal["id"], n)
+            kept = []
+        data["photos"] = kept
+        data.pop("scratch", None)
+        data["reveal"] = reveal if reveal in logic.REVEALS else "normal"
+        data["gesture"] = gesture if gesture in logic.GESTURES else "auto"
+        n = logic.parse_number(number)
+        data["number"] = n
         data["url"] = url.strip()
         data["hint"] = hint.strip()
         data["reward"] = reward.strip()
         data["answers"] = [a.strip() for a in answers.split("|") if a.strip()]
         if type == "acertijo" and not data["answers"]:
-            return RedirectResponse(f"/e/{token}/d/{day}?error=Un+acertijo+necesita+al+menos+una+respuesta",
-                                    status_code=303)
+            return fail("Un acertijo necesita al menos una respuesta")
+        if type == "numero" and not n:
+            return fail("Elige el número secreto, del 1 al 10")
+        if type == "puzzle" and not (new_media and data.get("media_kind") == "image"):
+            return fail("Un puzzle necesita una foto")
+        if type == "fotos" and not kept:
+            return fail("Sube al menos una foto")
         conn.execute(
             "UPDATE doors SET type = ?, title = ?, body = ?, media = ?, data = ?, auto = 0"
             " WHERE calendar_id = ? AND day = ?",
@@ -313,6 +391,7 @@ def reset_progress(token: str):
         cal = load_by_token(conn, token)
         conn.execute("UPDATE doors SET opened_at = NULL, solved_at = NULL, redeemed_at = NULL WHERE calendar_id = ?",
                      (cal["id"],))
+        delete_responses(conn, cal["id"])
     return RedirectResponse(f"/e/{token}#ajustes", status_code=303)
 
 
@@ -344,10 +423,12 @@ def view(request: Request, cal_id: str, preview: int = 0):
         "unlocked": preview or logic.is_unlocked(cal, d["day"], now),
         "opened": bool(d["opened_at"]),
         "unlock_at": logic.unlock_at(cal, d["day"]).isoformat(),
+        "sticker": logic.sticker(d["day"]),
+        "final": d["type"] == "final",
     } for d in doors]
     nxt = None if preview else logic.next_unlock(cal, now)
     return templates.TemplateResponse(request, "view.html", {
-        "cal": cal, "preview": preview, "editor": editor,
+        "cal": cal, "preview": preview, "editor": editor, "cover_url": logic.media_url(cal_id, cal["cover"]),
         "order": shuffled_order(cal_id, cal["num_days"]),
         "boot": {"id": cal_id, "preview": preview, "now": now.isoformat(), "doors": state,
                  "next": {"day": nxt[0], "at": nxt[1].isoformat()} if nxt else None,
@@ -396,7 +477,8 @@ def api_door(request: Request, cal_id: str, day: int, preview: int = 0):
         if not preview and not door["opened_at"]:
             conn.execute("UPDATE doors SET opened_at = ? WHERE calendar_id = ? AND day = ?", (now_utc(), cal_id, day))
             conn.commit()
-        return logic.public_door(cal, door, db.get_doors(conn, cal_id), preview=preview)
+        return logic.public_door(cal, door, db.get_doors(conn, cal_id), preview=preview,
+                                 responses=db.get_responses(conn, cal_id, day))
     finally:
         conn.close()
 
@@ -426,7 +508,7 @@ async def api_answer(request: Request, cal_id: str, day: int, preview: int = 0):
 def api_redeem(request: Request, cal_id: str, day: int, preview: int = 0):
     conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
     try:
-        if door["type"] != "vale":
+        if door["type"] not in ("vale", "rasca"):
             raise HTTPException(400, "Esta puerta no es un vale.")
         when = door["redeemed_at"] or now_utc()
         if not preview:
@@ -437,20 +519,99 @@ def api_redeem(request: Request, cal_id: str, day: int, preview: int = 0):
         conn.close()
 
 
+@app.post("/api/c/{cal_id}/puerta/{day}/numero")
+async def api_number(request: Request, cal_id: str, day: int, preview: int = 0):
+    payload = await request.json()
+    conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
+    try:
+        if door["type"] != "numero":
+            raise HTTPException(400, "Esta puerta no es un número secreto.")
+        guess = logic.parse_number(payload.get("guess"))
+        if not guess:
+            raise HTTPException(400, "Elige un número del 1 al 10.")
+        responses = db.get_responses(conn, cal_id, day)
+        if not any(r["kind"] == "numero" for r in responses):  # solo cuenta la primera apuesta
+            row = {"kind": "numero", "text": str(guess), "media": None, "created_at": now_utc()}
+            if not preview:
+                conn.execute("INSERT INTO responses (calendar_id, day, kind, text, created_at) VALUES (?, ?, ?, ?, ?)",
+                             (cal_id, day, "numero", str(guess), row["created_at"]))
+                conn.commit()
+            responses.append(row)
+        return logic.public_door(cal, door, [], preview=preview, responses=responses)
+    finally:
+        conn.close()
+
+
+@app.post("/api/c/{cal_id}/puerta/{day}/mision")
+async def api_mission(request: Request, cal_id: str, day: int, preview: int = 0,
+                      text: str = Form(""), file: UploadFile | None = File(None)):
+    conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
+    try:
+        if door["type"] != "mision":
+            raise HTTPException(400, "Esta puerta no es una misión.")
+        if not security.riddle_limiter.allow(f"{client_ip(request)}:{cal_id}"):
+            raise HTTPException(429, "Muchos envíos seguidos. Prueba en un rato.")
+        text = text.strip()[:2000]
+        has_file = file is not None and bool(file.filename)
+        if not text and not has_file:
+            raise HTTPException(400, "Escribe algo o adjunta una foto.")
+        responses = db.get_responses(conn, cal_id, day)
+        if len(responses) >= logic.MAX_RESPONSES:
+            raise HTTPException(400, "Ya has enviado todo lo que cabe en esta puerta.")
+        name = None
+        if has_file and not preview:
+            try:
+                name, kind = await media.save_upload(cal_id, file)
+            except media.MediaError as e:
+                raise HTTPException(400, str(e))
+            if kind != "image":
+                media.delete(cal_id, name)
+                raise HTTPException(400, "Solo se pueden enviar fotos.")
+        row = {"kind": "foto" if has_file else "texto", "text": text, "media": name, "created_at": now_utc()}
+        if not preview:
+            conn.execute("INSERT INTO responses (calendar_id, day, kind, text, media, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                         (cal_id, day, row["kind"], text, name, row["created_at"]))
+            conn.commit()
+        responses.append(row)
+        return logic.public_door(cal, door, [], preview=preview, responses=responses)
+    finally:
+        conn.close()
+
+
+def media_owner(conn, cal, name: str):
+    """Qué es un archivo: ('cover', None), ('door', puerta), ('response', puerta) o None."""
+    if cal["cover"] == name:
+        return "cover", None
+    for door in db.get_doors(conn, cal["id"]):
+        if door["media"] == name or name in door["data"].get("photos", []):
+            return "door", door
+    r = conn.execute("SELECT day FROM responses WHERE calendar_id = ? AND media = ?", (cal["id"], name)).fetchone()
+    if r:
+        return "response", db.get_door(conn, cal["id"], r["day"])
+    return None
+
+
 @app.get("/m/{cal_id}/{name}")
 def serve_media(request: Request, cal_id: str, name: str):
     with db.tx() as conn:
         cal = load_cal(conn, cal_id)
-        door = conn.execute("SELECT * FROM doors WHERE calendar_id = ? AND media = ?", (cal_id, name)).fetchone()
-        all_ok = is_editor(request, cal)
+        owner = media_owner(conn, cal, name)
+        played = owner and owner[0] == "door" and owner[1]["type"] == "numero" and any(
+            r["kind"] == "numero" for r in db.get_responses(conn, cal_id, owner[1]["day"]))
     path = media.path_for(cal_id, name)
-    if not door or not path:
+    if not owner or not path:
         raise HTTPException(404)
-    if not all_ok:
-        if not can_view(request, cal) or not logic.is_unlocked(cal, door["day"]):
+    if not is_editor(request, cal):
+        kind, door = owner
+        if not can_view(request, cal):
             raise HTTPException(403)
-        if door["type"] == "acertijo" and not door["solved_at"]:
-            raise HTTPException(403)
+        if kind == "door":
+            if not logic.is_unlocked(cal, door["day"]):
+                raise HTTPException(403)
+            if door["type"] == "acertijo" and not door["solved_at"]:
+                raise HTTPException(403)
+            if door["type"] == "numero" and not played:
+                raise HTTPException(403)
     return FileResponse(path, media_type=media.mime_for(name))
 
 

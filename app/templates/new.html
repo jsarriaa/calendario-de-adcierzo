@@ -49,8 +49,8 @@
     </fieldset>
 
     <fieldset>
-      <legend>La carta del sobre</legend>
-      <label for="intro">Lo primero que leerá, al abrir el sobre</label>
+      <legend>La carta de bienvenida</legend>
+      <label for="intro">Lo primero que leerá: se escribe sola al abrir el regalo</label>
       <textarea id="intro" name="intro" maxlength="2000">{{ f.intro or '' }}</textarea>
     </fieldset>
 
@@ -80,6 +80,12 @@
       </div>
       <label for="riddle_reward">Lo que verá al acertar</label>
       <input id="riddle_reward" name="riddle_reward" type="text" value="{{ f.riddle_reward or '' }}">
+      <label for="number_q">Un número secreto<span class="help">Una pregunta que se responda del 1 al 10. Ella apuesta y luego ve tu número.</span></label>
+      <input id="number_q" name="number_q" type="text" placeholder="Del 1 al 10, ¿cuánto me haces reír?" value="{{ f.number_q or '' }}">
+      <div class="row">
+        <div><label for="number">Tu número</label><input id="number" name="number" type="number" min="1" max="10" value="{{ f.number or '' }}"></div>
+        <div><label for="number_reward">Lo que verá después</label><input id="number_reward" name="number_reward" type="text" value="{{ f.number_reward or '' }}"></div>
+      </div>
       <label for="final_letter">La carta del último día</label>
       <textarea id="final_letter" name="final_letter">{{ f.final_letter or '' }}</textarea>
     </fieldset>

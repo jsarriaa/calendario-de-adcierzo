@@ -1,47 +1,60 @@
 {% extends "base.html" %}
 {% block title %}{{ cal.title }}{% endblock %}
 {% block theme %}{{ cal.theme }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/calendar.css?v=1">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/calendar.css?v=3">{% endblock %}
 {% block body %}
 <canvas id="ambient" aria-hidden="true"></canvas>
-{% if preview %}<div class="preview-bar">Vista previa: todas las puertas abiertas y nada queda marcado. <a href="/e/{{ cal.edit_token }}">Volver a editar</a></div>
-{% elif editor %}<div class="preview-bar">Lo ves como {{ cal.recipient_name }}, pero al abrir puertas quedarán marcadas. <a href="/c/{{ cal.id }}?preview=1">Ver en vista previa</a></div>{% endif %}
+{% if preview %}<div class="preview-bar">Vista previa: todas las puertas abiertas y nada queda guardado. <a href="/e/{{ cal.edit_token }}">Volver a editar</a></div>
+{% elif editor %}<div class="preview-bar">Lo ves como {{ cal.recipient_name }}: lo que abras quedará marcado. <a href="/c/{{ cal.id }}?preview=1">Ver en vista previa</a></div>{% endif %}
 
 <main class="cal">
   <header class="cal-head">
-    <h1>{{ cal.title }}</h1>
-    <p class="from">De {{ cal.sender_name }}, para {{ cal.recipient_name }}.</p>
+    <p class="for">Para</p>
+    <h1>{{ cal.recipient_name }}</h1>
+    <p class="from">{{ cal.title }}, de parte de {{ cal.sender_name }}</p>
     <p class="countdown" id="countdown" aria-live="polite" hidden></p>
+    <button class="album-btn" type="button" id="album-btn"><span aria-hidden="true">📒</span> Mi álbum <span id="album-count">0/{{ cal.num_days }}</span></button>
   </header>
 
   <div class="grid" id="grid">
     {% for day in order %}
-    <button class="stamp locked" type="button" data-day="{{ day }}" id="d{{ day }}" aria-label="Día {{ day }}">
-      <span class="face"><span class="num">{{ day }}</span><span class="value"></span></span>
+    {% set is_final = day == cal.num_days %}
+    <button class="gift locked {{ 'big' if is_final else 'paper-' ~ ((day * 7) % 6) }}" type="button" data-day="{{ day }}" id="d{{ day }}" aria-label="Día {{ day }}">
+      <span class="tagnum">{{ day }}</span><span class="bow"></span><span class="stk" aria-hidden="true"></span>
+      {% if is_final %}<span class="biglabel">El gran final</span>{% endif %}
     </button>
     {% endfor %}
   </div>
 
   <div class="foot">
-    <button class="linklike" type="button" id="reread">Releer la carta del sobre</button>
+    <button class="linklike" type="button" id="reread">Volver a ver la bienvenida</button>
   </div>
 </main>
 
-<div class="envelope-scene" id="scene" hidden>
-  <div class="envelope" id="envelope">
-    <div class="env-back"></div>
-    <div class="letter" id="letter">
-      <div class="scroll">
-        <h2>Hola, {{ cal.recipient_name }}:</h2>
-        <p>{{ cal.intro or "Te he preparado algo para cada día. Vuelve cada mañana a abrir un sello nuevo." }}</p>
-        <p>{{ cal.sender_name }}</p>
-        <button class="btn" type="button" id="to-calendar">Abrir el calendario</button>
-      </div>
+<!-- Bienvenida: regalo con lazo, polaroid y carta que se escribe sola -->
+<div class="intro" id="intro" hidden>
+  <button class="skip" type="button" id="skip">Saltar</button>
+  <div class="intro-step" id="step-gift">
+    <p class="intro-kicker">{{ cal.sender_name }} te ha preparado algo</p>
+    <h2 class="intro-title">{{ cal.recipient_name }}, esto es para ti</h2>
+    <div class="big-gift" id="big-gift">
+      <div class="bg-lid"></div><div class="bg-box"></div>
+      <div class="bg-string" id="bg-string"><button class="bg-handle" type="button" id="bg-handle" aria-label="Tirar del lazo para abrir el regalo"></button></div>
     </div>
-    <div class="env-flap"></div>
-    <div class="env-front"><span class="to">Para {{ cal.recipient_name }}</span></div>
-    <button class="seal" type="button" id="seal" aria-label="Romper el lacre y abrir el sobre">{{ cal.sender_name[:1] | upper }}</button>
-    <p class="env-hint">Toca el lacre para abrirlo</p>
+    <p class="intro-hint">Tira del lazo hacia abajo</p>
+  </div>
+  {% if cover_url %}
+  <div class="intro-step" id="step-photo" hidden>
+    <figure class="polaroid big"><img src="{{ cover_url }}" alt="Foto de {{ cal.sender_name }} y {{ cal.recipient_name }}"><figcaption>{{ cal.recipient_name }} y {{ cal.sender_name }}</figcaption></figure>
+  </div>
+  {% endif %}
+  <div class="intro-step" id="step-letter" hidden>
+    {% if cover_url %}<figure class="polaroid small"><img src="{{ cover_url }}" alt=""></figure>{% endif %}
+    <div class="welcome-letter">
+      <p class="typed" id="typed" aria-live="polite"></p>
+      <span class="wax" aria-hidden="true">{{ cal.sender_name[:1] | upper }}</span>
+    </div>
+    <button class="btn" type="button" id="to-calendar" hidden>Ver mi calendario</button>
   </div>
 </div>
 
@@ -54,5 +67,5 @@
 <canvas id="confetti" aria-hidden="true"></canvas>
 
 <script type="application/json" id="boot">{{ boot | tojson }}</script>
-<script src="/static/js/view.js?v=1"></script>
+<script src="/static/js/view.js?v=3"></script>
 {% endblock %}

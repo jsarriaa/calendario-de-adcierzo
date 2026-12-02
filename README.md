@@ -4,22 +4,29 @@
 
 Calendarios de adviento digitales hechos a mano, alojados en tu propia Raspberry Pi.
 
-Quien crea el calendario rellena un cuestionario y recibe dos enlaces: uno privado para editarlo y otro para regalarlo. Quien lo recibe abre un sobre lacrado y encuentra una hoja de sellos de correos: cada día a medianoche se puede abrir uno nuevo.
+Quien crea el calendario rellena un cuestionario y recibe dos enlaces: uno privado para editarlo y otro para regalarlo. Quien lo recibe tira del lazo de un regalo, ve una polaroid vuestra y una carta que se escribe sola, y llega a una caja de regalos envueltos: cada día a medianoche puede abrir uno nuevo.
 
 Puede haber tantos calendarios como quieras, para quien quieras y para cualquier año. Cada uno es independiente.
 
-## Qué puede haber detrás de cada sello
+## Qué puede haber dentro de cada regalo
 
 | Tipo | Qué ve quien lo abre |
 |---|---|
 | Carta | Un texto, con foto opcional |
-| Foto | Una foto, que puede estar tapada y haya que rascarla con el dedo |
+| Foto | Una foto que se ve directamente, hay que rascar, o se revela como una polaroid al frotarla |
+| Varias fotos | Fotos que se pasan tocando, como las stories de Instagram |
+| Puzzle | Una foto troceada en 9 piezas que hay que recomponer |
 | Nota de voz | Un audio subido o grabado desde el móvil en el propio editor |
 | Vídeo | Un vídeo corto |
 | Canción | Un enlace de YouTube o Spotify que se reproduce dentro de la página |
 | Vale | Un vale que se canjea con un botón; quien lo creó ve que se ha canjeado |
+| Rasca triple | Tres casillas para rascar que siempre dan premio: un vale |
 | Acertijo | Una pregunta con pista; el premio (texto y foto) solo aparece al acertar |
+| Número secreto | Apuesta del 1 al 10 y luego ve tu número |
+| Misión | Le pides algo y te contesta con texto o una foto; lo ves en tu editor |
 | Gran final | La carta del último día y una galería con todas las fotos del mes |
+
+Cada regalo se abre con un gesto: tirar del lazo, deslizar, mantener pulsado o tocar 5 veces (automático o el que elijas). Cada regalo abierto da una pegatina para su álbum.
 
 Otras cosas:
 

@@ -173,12 +173,12 @@ def test_voucher_redeem(clock):
 def test_edit_door_upload_and_media_access(clock):
     ed = new_client()
     token, cid = create(ed)
-    r = ed.post(f"/e/{token}/d/12", data={"type": "foto", "title": "Nuestra foto", "body": "Pie", "scratch": "1"},
+    r = ed.post(f"/e/{token}/d/12", data={"type": "foto", "title": "Nuestra foto", "body": "Pie", "reveal": "rascar"},
                 files={"file": ("f.png", png_bytes(), "image/png")})
     assert r.status_code == 303
     with db.tx() as conn:
         door = db.get_door(conn, cid, 12)
-    assert door["type"] == "foto" and door["auto"] == 0 and door["data"]["scratch"] is True
+    assert door["type"] == "foto" and door["auto"] == 0 and door["data"]["reveal"] == "rascar"
     url = f"/m/{cid}/{door['media']}"
     assert ed.get(url).status_code == 200  # el creador siempre
     guest = new_client()
