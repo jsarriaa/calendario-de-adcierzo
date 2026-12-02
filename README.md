@@ -4,6 +4,11 @@
 
 Calendarios de adviento digitales hechos a mano, alojados en tu propia Raspberry Pi.
 
+**Web en marcha:** https://happyvilla.tailb047a8.ts.net
+**Crear un calendario nuevo:** https://happyvilla.tailb047a8.ts.net/nuevo (hace falta el código de invitación)
+
+Se ejecuta en la Raspberry Pi *happyvilla* y se publica con Tailscale Funnel. Ver también [happy_villa_raspberry](https://github.com/jsarriaa/happy_villa_raspberry).
+
 Quien crea el calendario rellena un cuestionario y recibe dos enlaces: uno privado para editarlo y otro para regalarlo. Quien lo recibe tira del lazo de un regalo, ve una polaroid vuestra y una carta que se escribe sola, y llega a una caja de regalos envueltos: cada día a medianoche puede abrir uno nuevo.
 
 Puede haber tantos calendarios como quieras, para quien quieras y para cualquier año. Cada uno es independiente.
