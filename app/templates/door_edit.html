@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Puerta {{ door.day }} · {{ cal.title }}{% endblock %}
+{% block theme %}{{ cal.theme }}{% endblock %}
+{% block body %}
+{% set d = door.data %}
+<main class="page">
+  <div class="topbar"><a class="brand" href="/e/{{ cal.edit_token }}#puerta-{{ door.day }}">Volver a las puertas</a></div>
+  <form class="sheet-page" method="post" enctype="multipart/form-data" action="/e/{{ cal.edit_token }}/d/{{ door.day }}" id="door-form">
+    <h2>Puerta {{ door.day }}</h2>
+    <p class="lead">Se abre el {{ unlock_at.day }}/{{ unlock_at.month }}/{{ unlock_at.year }} a medianoche.</p>
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+    <label for="type">Qué hay detrás</label>
+    <select id="type" name="type">
+      {% for k, v in DOOR_TYPES.items() %}
+      {% if k != 'final' or door.day == cal.num_days %}<option value="{{ k }}" {% if door.type == k %}selected{% endif %}>{{ v }}</option>{% endif %}
+      {% endfor %}
+    </select>
+
+    <label for="title" data-label-for="title">Título</label>
+    <input id="title" name="title" type="text" maxlength="120" value="{{ door.title }}">
+
+    <label for="body" data-label-for="body">Texto</label>
+    <textarea id="body" name="body" rows="7">{{ door.body }}</textarea>
+
+    <div data-show="cancion">
+      <label for="url">Enlace de la canción<span class="help">YouTube o Spotify. Se reproduce dentro del calendario.</span></label>
+      <input id="url" name="url" type="url" placeholder="https://" value="{{ d.url or '' }}">
+    </div>
+
+    <div data-show="acertijo">
+      <label for="answers">Respuestas válidas<span class="help">Separa varias con «|». No importan mayúsculas ni tildes.</span></label>
+      <input id="answers" name="answers" type="text" value="{{ (d.answers or []) | join(' | ') }}">
+      <label for="hint">Pista (opcional)</label>
+      <input id="hint" name="hint" type="text" value="{{ d.hint or '' }}">
+      <label for="reward">Lo que verá al acertar</label>
+      <textarea id="reward" name="reward" rows="3">{{ d.reward or '' }}</textarea>
+    </div>
+
+    <div data-show="carta foto audio video vale acertijo final">
+      <label for="file" data-label-for="file">Archivo</label>
+      {% if media_url %}
+        <div class="media-preview">
+        {% if d.media_kind == 'image' %}<img src="{{ media_url }}" alt="Archivo actual">
+        {% elif d.media_kind == 'audio' %}<audio controls src="{{ media_url }}"></audio>
+        {% else %}<video controls playsinline src="{{ media_url }}"></video>{% endif %}
+        </div>
+        <label class="check"><input type="checkbox" name="remove_media" value="1"> Quitar el archivo actual</label>
+      {% endif %}
+      <input id="file" name="file" type="file" accept="image/*,audio/*,video/*">
+      <span class="help">Hasta {{ max_mb }} MB. Las fotos se reducen y se les quitan los datos de ubicación.</span>
+      <div class="recorder" data-show="audio">
+        <button class="btn small ghost" type="button" id="rec">Grabar nota de voz</button>
+        <span id="rec-state" class="help" aria-live="polite"></span>
+        <audio id="rec-play" controls hidden></audio>
+      </div>
+    </div>
+
+    <div data-show="foto">
+      <label class="check"><input type="checkbox" name="scratch" value="1" {% if d.scratch %}checked{% endif %}> Que tenga que rascar para ver la foto</label>
+    </div>
+
+    <div class="actions">
+      <button class="btn" type="submit">Guardar puerta</button>
+      <a class="btn ghost" href="/c/{{ cal.id }}?preview=1#d{{ door.day }}">Ver cómo queda</a>
+    </div>
+  </form>
+</main>
+<script src="/static/js/edit.js?v=1"></script>
+{% endblock %}

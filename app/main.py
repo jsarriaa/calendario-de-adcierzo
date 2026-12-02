@@ -1,0 +1,467 @@
+"""Servidor web: cuestionario, editor, calendario y API de puertas."""
+import json
+import random
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import config, db, logic, media, security
+
+BASE = Path(__file__).resolve().parent
+app = FastAPI(title="Adviento", docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+templates = Jinja2Templates(directory=BASE / "templates")
+templates.env.globals.update(THEMES=logic.THEMES, DOOR_TYPES=logic.DOOR_TYPES, RELATIONS=logic.RELATIONS)
+
+db.init()
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    # no-referrer evita que el enlace secreto de edición se filtre a YouTube/Spotify
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+        "frame-src https://www.youtube-nocookie.com https://open.spotify.com; "
+        "style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    if request.url.path.startswith(("/e/", "/m/", "/api/")):
+        resp.headers["Cache-Control"] = "private, no-store"
+    return resp
+
+
+# ---------------------------------------------------------------- utilidades
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def client_ip(request: Request) -> str:
+    # Detrás de Tailscale Funnel / Cloudflare la IP real llega en cabeceras
+    for h in ("cf-connecting-ip", "x-forwarded-for"):
+        if v := request.headers.get(h):
+            return v.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def editor_cookie(cal_id: str) -> str:
+    return f"ed_{cal_id}"
+
+
+def access_cookie(cal_id: str) -> str:
+    return f"ac_{cal_id}"
+
+
+def is_editor(request: Request, cal) -> bool:
+    import hmac
+
+    c = request.cookies.get(editor_cookie(cal["id"]))
+    return bool(c) and hmac.compare_digest(c, cal["edit_token"])
+
+
+def can_view(request: Request, cal) -> bool:
+    return is_editor(request, cal) or security.access_cookie_ok(cal, request.cookies.get(access_cookie(cal["id"])))
+
+
+def set_cookie(resp, name: str, value: str):
+    resp.set_cookie(name, value, max_age=60 * 60 * 24 * 400, httponly=True, samesite="lax",
+                    secure=config.SECURE_COOKIES, path="/")
+
+
+def load_cal(conn, cal_id: str):
+    cal = db.get_calendar(conn, cal_id)
+    if not cal:
+        raise HTTPException(404, "Este calendario no existe.")
+    return cal
+
+
+def load_by_token(conn, token: str):
+    cal = db.get_calendar_by_token(conn, token)
+    if not cal:
+        raise HTTPException(404, "Este enlace de edición no es válido.")
+    return cal
+
+
+def default_start() -> str:
+    today = date.today()
+    year = today.year if (today.month, today.day) <= (12, 24) else today.year + 1
+    return f"{year}-12-01"
+
+
+def parse_start(value: str) -> str:
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise HTTPException(400, "La fecha de inicio no es válida.")
+
+
+def clamp_days(n: int) -> int:
+    if not 1 <= n <= 31:
+        raise HTTPException(400, "El calendario tiene que tener entre 1 y 31 puertas.")
+    return n
+
+
+def shuffled_order(cal_id: str, n: int) -> list[int]:
+    """Orden de las puertas en la cuadrícula: desordenado como en los de verdad, pero fijo."""
+    days = list(range(1, n + 1))
+    random.Random(cal_id).shuffle(days)
+    return days
+
+
+def insert_doors(conn, cal_id: str, doors: list[dict]):
+    conn.executemany(
+        "INSERT INTO doors (calendar_id, day, type, title, body, data, auto) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(cal_id, d["day"], d["type"], d["title"], d["body"], json.dumps(d["data"], ensure_ascii=False), d["auto"])
+         for d in doors],
+    )
+
+
+# ---------------------------------------------------------------- portada y cuestionario
+
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request):
+    return templates.TemplateResponse(request, "home.html", {})
+
+
+@app.get("/nuevo", response_class=HTMLResponse)
+def new_form(request: Request):
+    return templates.TemplateResponse(request, "new.html", {
+        "need_code": bool(config.INVITE_CODE), "default_start": default_start(), "error": None, "form": {}})
+
+
+@app.post("/nuevo")
+async def new_create(request: Request):
+    form = dict(await request.form())
+    form = {k: v for k, v in form.items() if isinstance(v, str)}
+
+    def fail(msg):
+        return templates.TemplateResponse(request, "new.html", {
+            "need_code": bool(config.INVITE_CODE), "default_start": default_start(), "error": msg, "form": form},
+            status_code=400)
+
+    if not security.create_limiter.allow(client_ip(request)):
+        return fail("Demasiados calendarios creados desde aquí. Prueba dentro de un rato.")
+    if config.INVITE_CODE and security.normalize(form.get("invite_code", "")) != security.normalize(config.INVITE_CODE):
+        return fail("El código de invitación no es correcto.")
+    sender, recipient = form.get("sender_name", "").strip(), form.get("recipient_name", "").strip()
+    if not sender or not recipient:
+        return fail("Escribe tu nombre y el de la persona que lo va a recibir.")
+    try:
+        num_days = clamp_days(int(form.get("num_days") or 24))
+        start = parse_start(form.get("start_date") or default_start())
+    except (ValueError, HTTPException) as e:
+        return fail(getattr(e, "detail", "Revisa el número de puertas."))
+    relation = form.get("relation") if form.get("relation") in logic.RELATIONS else "pareja"
+    theme = form.get("theme") if form.get("theme") in logic.THEMES else "navidad"
+    pw = form.get("password", "").strip()
+
+    cal_id, token = security.new_id(), security.new_token()
+    title = form.get("title", "").strip() or f"{num_days} puertas para {recipient}"
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO calendars (id, edit_token, sender_name, recipient_name, relation, title, intro, start_date,"
+            " num_days, tz, theme, password_hash, password_hint, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (cal_id, token, sender, recipient, relation, title, form.get("intro", "").strip(), start, num_days,
+             config.DEFAULT_TZ, theme, security.hash_password(security.normalize(pw)) if pw else None,
+             form.get("password_hint", "").strip(), now_utc()),
+        )
+        insert_doors(conn, cal_id, logic.generate_doors(form, num_days, relation))
+    resp = RedirectResponse(f"/e/{token}?nuevo=1", status_code=303)
+    set_cookie(resp, editor_cookie(cal_id), token)
+    return resp
+
+
+# ---------------------------------------------------------------- editor
+
+@app.get("/e/{token}", response_class=HTMLResponse)
+def edit(request: Request, token: str, nuevo: int = 0):
+    with db.tx() as conn:
+        cal = load_by_token(conn, token)
+        doors = db.get_doors(conn, cal["id"])
+    base = config.PUBLIC_URL or str(request.base_url).rstrip("/")
+    resp = templates.TemplateResponse(request, "edit.html", {
+        "cal": cal, "doors": doors, "share_url": f"{base}/c/{cal['id']}", "edit_url": f"{base}/e/{token}",
+        "nuevo": nuevo, "unlocked": {d["day"]: logic.is_unlocked(cal, d["day"]) for d in doors},
+        "unlock_at": {d["day"]: logic.unlock_at(cal, d["day"]) for d in doors}})
+    set_cookie(resp, editor_cookie(cal["id"]), token)
+    return resp
+
+
+@app.post("/e/{token}/ajustes")
+async def edit_settings(
+    token: str,
+    sender_name: str = Form(...), recipient_name: str = Form(...), title: str = Form(""), intro: str = Form(""),
+    start_date: str = Form(...), num_days: int = Form(...), theme: str = Form("navidad"),
+    password: str = Form(""), remove_password: str = Form(""), password_hint: str = Form(""),
+):
+    num_days = clamp_days(num_days)
+    start = parse_start(start_date)
+    with db.tx() as conn:
+        cal = load_by_token(conn, token)
+        fields = {
+            "sender_name": sender_name.strip() or cal["sender_name"],
+            "recipient_name": recipient_name.strip() or cal["recipient_name"],
+            "title": title.strip() or cal["title"], "intro": intro.strip(), "start_date": start,
+            "num_days": num_days, "theme": theme if theme in logic.THEMES else cal["theme"],
+            "password_hint": password_hint.strip(),
+        }
+        if remove_password:
+            fields["password_hash"] = None
+        elif password.strip():
+            fields["password_hash"] = security.hash_password(security.normalize(password))
+        conn.execute(f"UPDATE calendars SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
+                     (*fields.values(), cal["id"]))
+        resize(conn, cal, num_days)
+    return RedirectResponse(f"/e/{token}#ajustes", status_code=303)
+
+
+def resize(conn, cal, n: int):
+    """Cambia el número de puertas. El final se mueve siempre al último día."""
+    old = cal["num_days"]
+    if n == old:
+        return
+    cid = cal["id"]
+    doors = {d["day"]: d for d in db.get_doors(conn, cid)}
+    final = doors.get(old) if doors.get(old, {}).get("type") == "final" else None
+
+    def drop(day):
+        if day in doors:
+            media.delete(cid, doors[day]["media"])
+            conn.execute("DELETE FROM doors WHERE calendar_id = ? AND day = ?", (cid, day))
+            del doors[day]
+
+    for day in range(n + 1, old + (0 if final else 1)):
+        drop(day)
+    if final:
+        if n < old:
+            drop(n)
+        conn.execute("UPDATE doors SET day = ? WHERE calendar_id = ? AND day = ?", (n, cid, old))
+        doors.pop(old, None)
+        doors[n] = final
+    fillers = [d for d in logic.generate_doors({}, n, cal["relation"]) if d["day"] not in doors]
+    insert_doors(conn, cid, fillers)
+
+
+@app.get("/e/{token}/d/{day}", response_class=HTMLResponse)
+def edit_door(request: Request, token: str, day: int, error: str = ""):
+    with db.tx() as conn:
+        cal = load_by_token(conn, token)
+        door = db.get_door(conn, cal["id"], day)
+    if not door:
+        raise HTTPException(404, "Esa puerta no existe.")
+    return templates.TemplateResponse(request, "door_edit.html", {
+        "cal": cal, "door": door, "media_url": logic.media_url(cal["id"], door), "error": error,
+        "max_mb": config.MAX_UPLOAD_MB, "unlock_at": logic.unlock_at(cal, day)})
+
+
+@app.post("/e/{token}/d/{day}")
+async def save_door(
+    token: str, day: int,
+    type: str = Form(...), title: str = Form(""), body: str = Form(""), url: str = Form(""),
+    answers: str = Form(""), hint: str = Form(""), reward: str = Form(""), scratch: str = Form(""),
+    remove_media: str = Form(""), file: UploadFile | None = File(None),
+):
+    if type not in logic.DOOR_TYPES:
+        raise HTTPException(400, "Tipo de puerta desconocido.")
+    with db.tx() as conn:
+        cal = load_by_token(conn, token)
+        door = db.get_door(conn, cal["id"], day)
+        if not door:
+            raise HTTPException(404, "Esa puerta no existe.")
+        if type == "final" and day != cal["num_days"]:
+            return RedirectResponse(f"/e/{token}/d/{day}?error=El+gran+final+solo+puede+ir+en+la+última+puerta",
+                                    status_code=303)
+        data = dict(door["data"])
+        new_media = door["media"]
+        if remove_media:
+            media.delete(cal["id"], door["media"])
+            new_media = None
+            data.pop("media_kind", None)
+        if file is not None and file.filename:
+            try:
+                name, kind = await media.save_upload(cal["id"], file)
+            except media.MediaError as e:
+                return RedirectResponse(f"/e/{token}/d/{day}?error={e}", status_code=303)
+            media.delete(cal["id"], door["media"])
+            new_media, data["media_kind"] = name, kind
+        data["scratch"] = bool(scratch)
+        data["url"] = url.strip()
+        data["hint"] = hint.strip()
+        data["reward"] = reward.strip()
+        data["answers"] = [a.strip() for a in answers.split("|") if a.strip()]
+        if type == "acertijo" and not data["answers"]:
+            return RedirectResponse(f"/e/{token}/d/{day}?error=Un+acertijo+necesita+al+menos+una+respuesta",
+                                    status_code=303)
+        conn.execute(
+            "UPDATE doors SET type = ?, title = ?, body = ?, media = ?, data = ?, auto = 0"
+            " WHERE calendar_id = ? AND day = ?",
+            (type, title.strip(), body.strip(), new_media, json.dumps(data, ensure_ascii=False), cal["id"], day),
+        )
+    return RedirectResponse(f"/e/{token}#puerta-{day}", status_code=303)
+
+
+@app.post("/e/{token}/reiniciar")
+def reset_progress(token: str):
+    with db.tx() as conn:
+        cal = load_by_token(conn, token)
+        conn.execute("UPDATE doors SET opened_at = NULL, solved_at = NULL, redeemed_at = NULL WHERE calendar_id = ?",
+                     (cal["id"],))
+    return RedirectResponse(f"/e/{token}#ajustes", status_code=303)
+
+
+@app.post("/e/{token}/borrar")
+def delete_calendar(token: str, confirm: str = Form("")):
+    with db.tx() as conn:
+        cal = load_by_token(conn, token)
+        if confirm.strip().lower() != "borrar":
+            return RedirectResponse(f"/e/{token}#ajustes", status_code=303)
+        conn.execute("DELETE FROM calendars WHERE id = ?", (cal["id"],))
+    media.delete_all(cal["id"])
+    return RedirectResponse("/?borrado=1", status_code=303)
+
+
+# ---------------------------------------------------------------- calendario (quien lo recibe)
+
+@app.get("/c/{cal_id}", response_class=HTMLResponse)
+def view(request: Request, cal_id: str, preview: int = 0):
+    with db.tx() as conn:
+        cal = load_cal(conn, cal_id)
+        doors = db.get_doors(conn, cal_id)
+    editor = is_editor(request, cal)
+    if not can_view(request, cal):
+        return templates.TemplateResponse(request, "gate.html", {"cal": cal, "error": None})
+    preview = bool(preview and editor)
+    now = logic.now_in(cal)
+    state = [{
+        "day": d["day"],
+        "unlocked": preview or logic.is_unlocked(cal, d["day"], now),
+        "opened": bool(d["opened_at"]),
+        "unlock_at": logic.unlock_at(cal, d["day"]).isoformat(),
+    } for d in doors]
+    nxt = None if preview else logic.next_unlock(cal, now)
+    return templates.TemplateResponse(request, "view.html", {
+        "cal": cal, "preview": preview, "editor": editor,
+        "order": shuffled_order(cal_id, cal["num_days"]),
+        "boot": {"id": cal_id, "preview": preview, "now": now.isoformat(), "doors": state,
+                 "next": {"day": nxt[0], "at": nxt[1].isoformat()} if nxt else None,
+                 "recipient": cal["recipient_name"], "sender": cal["sender_name"], "intro": cal["intro"]},
+    })
+
+
+@app.post("/c/{cal_id}/entrar")
+def enter(request: Request, cal_id: str, password: str = Form("")):
+    with db.tx() as conn:
+        cal = load_cal(conn, cal_id)
+    if not cal["password_hash"]:
+        return RedirectResponse(f"/c/{cal_id}", status_code=303)
+    if not security.password_limiter.allow(f"{client_ip(request)}:{cal_id}"):
+        return templates.TemplateResponse(request, "gate.html", {
+            "cal": cal, "error": "Demasiados intentos. Espera unos minutos y vuelve a probar."}, status_code=429)
+    if not security.check_password(security.normalize(password), cal["password_hash"]):
+        return templates.TemplateResponse(request, "gate.html", {
+            "cal": cal, "error": "Esa no es. Prueba otra vez."}, status_code=401)
+    resp = RedirectResponse(f"/c/{cal_id}", status_code=303)
+    set_cookie(resp, access_cookie(cal_id), security.access_cookie_value(cal_id, cal["password_hash"]))
+    return resp
+
+
+def _door_for_api(request: Request, cal_id: str, day: int, preview: bool):
+    conn = db.connect()
+    cal = load_cal(conn, cal_id)
+    if not can_view(request, cal):
+        conn.close()
+        raise HTTPException(401, "Necesitas la contraseña.")
+    preview = preview and is_editor(request, cal)
+    door = db.get_door(conn, cal_id, day)
+    if not door:
+        conn.close()
+        raise HTTPException(404, "Esa puerta no existe.")
+    if not preview and not logic.is_unlocked(cal, day):
+        conn.close()
+        raise HTTPException(403, "Todavía no. Esta puerta se abre más adelante.")
+    return conn, cal, door, preview
+
+
+@app.get("/api/c/{cal_id}/puerta/{day}")
+def api_door(request: Request, cal_id: str, day: int, preview: int = 0):
+    conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
+    try:
+        if not preview and not door["opened_at"]:
+            conn.execute("UPDATE doors SET opened_at = ? WHERE calendar_id = ? AND day = ?", (now_utc(), cal_id, day))
+            conn.commit()
+        return logic.public_door(cal, door, db.get_doors(conn, cal_id), preview=preview)
+    finally:
+        conn.close()
+
+
+@app.post("/api/c/{cal_id}/puerta/{day}/respuesta")
+async def api_answer(request: Request, cal_id: str, day: int, preview: int = 0):
+    payload = await request.json()
+    conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
+    try:
+        if door["type"] != "acertijo":
+            raise HTTPException(400, "Esta puerta no es un acertijo.")
+        if not security.riddle_limiter.allow(f"{client_ip(request)}:{cal_id}"):
+            raise HTTPException(429, "Muchos intentos seguidos. Respira y prueba en un rato.")
+        if not logic.check_riddle(door, str(payload.get("answer", ""))):
+            return JSONResponse({"ok": False}, status_code=200)
+        if not preview:
+            conn.execute("UPDATE doors SET solved_at = COALESCE(solved_at, ?) WHERE calendar_id = ? AND day = ?",
+                         (now_utc(), cal_id, day))
+            conn.commit()
+        door["solved_at"] = door["solved_at"] or now_utc()
+        return {"ok": True, "door": logic.public_door(cal, door, db.get_doors(conn, cal_id), preview=preview)}
+    finally:
+        conn.close()
+
+
+@app.post("/api/c/{cal_id}/puerta/{day}/canjear")
+def api_redeem(request: Request, cal_id: str, day: int, preview: int = 0):
+    conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
+    try:
+        if door["type"] != "vale":
+            raise HTTPException(400, "Esta puerta no es un vale.")
+        when = door["redeemed_at"] or now_utc()
+        if not preview:
+            conn.execute("UPDATE doors SET redeemed_at = ? WHERE calendar_id = ? AND day = ?", (when, cal_id, day))
+            conn.commit()
+        return {"ok": True, "redeemed_at": when}
+    finally:
+        conn.close()
+
+
+@app.get("/m/{cal_id}/{name}")
+def serve_media(request: Request, cal_id: str, name: str):
+    with db.tx() as conn:
+        cal = load_cal(conn, cal_id)
+        door = conn.execute("SELECT * FROM doors WHERE calendar_id = ? AND media = ?", (cal_id, name)).fetchone()
+        all_ok = is_editor(request, cal)
+    path = media.path_for(cal_id, name)
+    if not door or not path:
+        raise HTTPException(404)
+    if not all_ok:
+        if not can_view(request, cal) or not logic.is_unlocked(cal, door["day"]):
+            raise HTTPException(403)
+        if door["type"] == "acertijo" and not door["solved_at"]:
+            raise HTTPException(403)
+    return FileResponse(path, media_type=media.mime_for(name))
+
+
+@app.get("/salud")
+def health():
+    return {"ok": True}
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    if request.url.path.startswith(("/api/", "/m/")):
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+    return templates.TemplateResponse(request, "error.html", {"message": exc.detail, "status": exc.status_code},
+                                      status_code=exc.status_code)

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Crear un calendario{% endblock %}
+{% block body %}
+{% set f = form %}
+<main class="page">
+  <div class="topbar"><a class="brand" href="/">Adviento</a></div>
+  <form class="sheet-page" method="post" action="/nuevo">
+    <h2>Tu calendario</h2>
+    <p class="lead">Contesta lo que quieras: con cada respuesta se rellena una puerta. Lo que dejes en blanco se completa con ideas que luego puedes cambiar, y las fotos y audios se añaden después, puerta a puerta.</p>
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+    <fieldset>
+      <legend>Para quién es</legend>
+      {% if need_code %}
+      <label for="invite_code">Código de invitación<span class="help">Te lo da quien gestiona esta web.</span></label>
+      <input id="invite_code" name="invite_code" type="text" autocomplete="off" required value="{{ f.invite_code or '' }}">
+      {% endif %}
+      <div class="row">
+        <div><label for="sender_name">Tu nombre</label><input id="sender_name" name="sender_name" type="text" required value="{{ f.sender_name or '' }}"></div>
+        <div><label for="recipient_name">Su nombre</label><input id="recipient_name" name="recipient_name" type="text" required value="{{ f.recipient_name or '' }}"></div>
+      </div>
+      <label id="rel-l">Quién es para ti</label>
+      <div class="choices" role="radiogroup" aria-labelledby="rel-l">
+        {% for k, v in RELATIONS.items() %}
+        <label><input type="radio" name="relation" value="{{ k }}" {% if (f.relation or 'pareja') == k %}checked{% endif %}><span>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Cuándo</legend>
+      <div class="row">
+        <div><label for="start_date">Se abre la primera puerta</label><input id="start_date" name="start_date" type="date" required value="{{ f.start_date or default_start }}"></div>
+        <div><label for="num_days">Número de puertas<span class="help">24 para adviento, o menos para una cuenta atrás.</span></label><input id="num_days" name="num_days" type="number" min="1" max="31" value="{{ f.num_days or 24 }}"></div>
+      </div>
+      <p class="help">Cada puerta se abre a medianoche. Si empiezas tarde, las de días pasados ya estarán abiertas.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Aspecto</legend>
+      <div class="choices" role="radiogroup" aria-label="Estilo">
+        {% set sw = {'navidad': '#1E3A2F', 'nieve': '#DCE6EE', 'romantico': '#4A1E36', 'noche': '#111A36'} %}
+        {% for k, v in THEMES.items() %}
+        <label><input type="radio" name="theme" value="{{ k }}" {% if (f.theme or 'navidad') == k %}checked{% endif %}><span><i class="swatch" style="background:{{ sw[k] }};box-shadow:0 0 0 1px #0003"></i>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+      <label for="title">Título<span class="help">Si lo dejas vacío: «24 puertas para …».</span></label>
+      <input id="title" name="title" type="text" maxlength="80" value="{{ f.title or '' }}">
+    </fieldset>
+
+    <fieldset>
+      <legend>La carta del sobre</legend>
+      <label for="intro">Lo primero que leerá, al abrir el sobre</label>
+      <textarea id="intro" name="intro" maxlength="2000">{{ f.intro or '' }}</textarea>
+    </fieldset>
+
+    <fieldset>
+      <legend>Contraseña (opcional)</legend>
+      <div class="row">
+        <div><label for="password">Contraseña<span class="help">Algo que solo sepa esa persona.</span></label><input id="password" name="password" type="text" autocomplete="off" value="{{ f.password or '' }}"></div>
+        <div><label for="password_hint">Pista<span class="help">Ej.: «el día que nos conocimos, ddmmaaaa».</span></label><input id="password_hint" name="password_hint" type="text" value="{{ f.password_hint or '' }}"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Para rellenar puertas</legend>
+      <label for="story">¿Cómo empezó todo?<span class="help">Va en la primera puerta.</span></label>
+      <textarea id="story" name="story">{{ f.story or '' }}</textarea>
+      <label for="song_url">Vuestra canción<span class="help">Enlace de YouTube o Spotify.</span></label>
+      <input id="song_url" name="song_url" type="url" placeholder="https://" value="{{ f.song_url or '' }}">
+      <label for="voucher">Un vale que quieras regalarle<span class="help">Ej.: «Vale por una escapada de fin de semana».</span></label>
+      <input id="voucher" name="voucher" type="text" value="{{ f.voucher or '' }}">
+      <label for="secret">Algo que nunca le hayas contado</label>
+      <textarea id="secret" name="secret">{{ f.secret or '' }}</textarea>
+      <label for="riddle_q">Un acertijo sobre vosotros</label>
+      <input id="riddle_q" name="riddle_q" type="text" placeholder="¿Dónde fue nuestra primera cita?" value="{{ f.riddle_q or '' }}">
+      <div class="row">
+        <div><label for="riddle_a">Respuesta<span class="help">Separa varias válidas con «|».</span></label><input id="riddle_a" name="riddle_a" type="text" value="{{ f.riddle_a or '' }}"></div>
+        <div><label for="riddle_hint">Pista</label><input id="riddle_hint" name="riddle_hint" type="text" value="{{ f.riddle_hint or '' }}"></div>
+      </div>
+      <label for="riddle_reward">Lo que verá al acertar</label>
+      <input id="riddle_reward" name="riddle_reward" type="text" value="{{ f.riddle_reward or '' }}">
+      <label for="final_letter">La carta del último día</label>
+      <textarea id="final_letter" name="final_letter">{{ f.final_letter or '' }}</textarea>
+    </fieldset>
+
+    <div class="actions"><button class="btn" type="submit">Crear el calendario</button></div>
+  </form>
+</main>
+{% endblock %}

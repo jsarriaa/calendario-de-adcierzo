@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ cal.title }}{% endblock %}
+{% block theme %}{{ cal.theme }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/calendar.css?v=1">{% endblock %}
+{% block body %}
+<canvas id="ambient" aria-hidden="true"></canvas>
+{% if preview %}<div class="preview-bar">Vista previa: todas las puertas abiertas y nada queda marcado. <a href="/e/{{ cal.edit_token }}">Volver a editar</a></div>
+{% elif editor %}<div class="preview-bar">Lo ves como {{ cal.recipient_name }}, pero al abrir puertas quedarán marcadas. <a href="/c/{{ cal.id }}?preview=1">Ver en vista previa</a></div>{% endif %}
+
+<main class="cal">
+  <header class="cal-head">
+    <h1>{{ cal.title }}</h1>
+    <p class="from">De {{ cal.sender_name }}, para {{ cal.recipient_name }}.</p>
+    <p class="countdown" id="countdown" aria-live="polite" hidden></p>
+  </header>
+
+  <div class="grid" id="grid">
+    {% for day in order %}
+    <button class="stamp locked" type="button" data-day="{{ day }}" id="d{{ day }}" aria-label="Día {{ day }}">
+      <span class="face"><span class="num">{{ day }}</span><span class="value"></span></span>
+    </button>
+    {% endfor %}
+  </div>
+
+  <div class="foot">
+    <button class="linklike" type="button" id="reread">Releer la carta del sobre</button>
+  </div>
+</main>
+
+<div class="envelope-scene" id="scene" hidden>
+  <div class="envelope" id="envelope">
+    <div class="env-back"></div>
+    <div class="letter" id="letter">
+      <div class="scroll">
+        <h2>Hola, {{ cal.recipient_name }}:</h2>
+        <p>{{ cal.intro or "Te he preparado algo para cada día. Vuelve cada mañana a abrir un sello nuevo." }}</p>
+        <p>{{ cal.sender_name }}</p>
+        <button class="btn" type="button" id="to-calendar">Abrir el calendario</button>
+      </div>
+    </div>
+    <div class="env-flap"></div>
+    <div class="env-front"><span class="to">Para {{ cal.recipient_name }}</span></div>
+    <button class="seal" type="button" id="seal" aria-label="Romper el lacre y abrir el sobre">{{ cal.sender_name[:1] | upper }}</button>
+    <p class="env-hint">Toca el lacre para abrirlo</p>
+  </div>
+</div>
+
+<div class="backdrop" id="backdrop" hidden></div>
+<section class="door-sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden tabindex="-1">
+  <button class="close" type="button" id="close" aria-label="Cerrar">×</button>
+  <div id="sheet-content"></div>
+</section>
+<div class="toast" id="toast" role="status"></div>
+<canvas id="confetti" aria-hidden="true"></canvas>
+
+<script type="application/json" id="boot">{{ boot | tojson }}</script>
+<script src="/static/js/view.js?v=1"></script>
+{% endblock %}

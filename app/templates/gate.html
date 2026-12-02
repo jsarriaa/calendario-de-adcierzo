@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ cal.title }}{% endblock %}
+{% block theme %}{{ cal.theme }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/calendar.css?v=1">{% endblock %}
+{% block body %}
+<main class="gate">
+  <form class="sheet-page" method="post" action="/c/{{ cal.id }}/entrar">
+    <h1>Hola, {{ cal.recipient_name }}</h1>
+    <p class="lead">{{ cal.sender_name }} ha cerrado este calendario con una contraseña.</p>
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    <label for="pw">Contraseña</label>
+    {% if cal.password_hint %}<span class="help" id="pw-hint">Pista: {{ cal.password_hint }}</span>{% endif %}
+    <input id="pw" name="password" type="password" autocomplete="off" required autofocus {% if cal.password_hint %}aria-describedby="pw-hint"{% endif %}>
+    <div class="actions"><button class="btn" type="submit">Entrar</button></div>
+  </form>
+</main>
+{% endblock %}

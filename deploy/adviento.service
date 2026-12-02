@@ -1,0 +1,23 @@
+# Servicio systemd para ejecutar Adviento sin Docker.
+# Instalar:  sudo cp deploy/adviento.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#            sudo systemctl enable --now adviento
+# Ajusta User y las rutas si tu usuario no es "pi" o clonaste en otra carpeta.
+[Unit]
+Description=Adviento - calendarios de adviento
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/adviento
+EnvironmentFile=/home/pi/adviento/.env
+ExecStart=/home/pi/adviento/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/pi/adviento/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
