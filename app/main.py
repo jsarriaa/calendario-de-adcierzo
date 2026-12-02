@@ -16,7 +16,8 @@ app = FastAPI(title="Adviento", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
 templates.env.globals.update(THEMES=logic.THEMES, DOOR_TYPES=logic.DOOR_TYPES, RELATIONS=logic.RELATIONS,
-                             GESTURES=logic.GESTURES, REVEALS=logic.REVEALS, sticker=logic.sticker)
+                             GESTURES=logic.GESTURES, REVEALS=logic.REVEALS, sticker=logic.sticker,
+                             MAX_MB=config.MAX_UPLOAD_MB)
 
 db.init()
 
@@ -27,8 +28,10 @@ async def security_headers(request: Request, call_next):
     # no-referrer evita que el enlace secreto de edición se filtre a YouTube/Spotify
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    # En el cuestionario y el editor se permite ver imágenes de otras webs para previsualizar enlaces
+    img = "'self' data: blob: https:" if request.url.path.startswith(("/nuevo", "/e/")) else "'self' data: blob:"
     resp.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+        f"default-src 'self'; img-src {img}; media-src 'self' blob:; "
         "frame-src https://www.youtube-nocookie.com https://open.spotify.com; "
         "style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
     )

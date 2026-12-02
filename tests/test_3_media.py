@@ -116,3 +116,13 @@ def test_url_safety():
                 "http://192.168.1.128:8765/salud", "http://localhost/a.png", "http://[::1]/a.png", ""):
         with pytest.raises(media.MediaError):
             media.fetch_url(bad)
+
+
+def test_heic_photo_is_converted():
+    pillow_heif = pytest.importorskip("pillow_heif")
+    pillow_heif.register_heif_opener()
+    out = io.BytesIO()
+    Image.new("RGB", (120, 80), (200, 100, 50)).save(out, "HEIF")
+    name, kind = save("IMG_1234.HEIC", "image/heic", out.getvalue())
+    assert kind == "image" and name.endswith(".jpg")
+    assert Image.open(media.path_for("cal1", name)).size == (120, 80)

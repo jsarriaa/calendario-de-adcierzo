@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="/static/css/app.css?v=1">
   {% block head %}{% endblock %}
 </head>
-<body data-theme="{% block theme %}navidad{% endblock %}">
+<body data-theme="{% block theme %}navidad{% endblock %}" data-max-mb="{{ MAX_MB }}">
 {% block body %}{% endblock %}
+<script src="/static/js/thumbs.js?v=1"></script>
 </body>
 </html>
