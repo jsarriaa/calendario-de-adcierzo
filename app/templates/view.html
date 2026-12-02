@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ cal.title }}{% endblock %}
 {% block theme %}{{ cal.theme }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/calendar.css?v=3">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/calendar.css?v=4">{% endblock %}
 {% block body %}
 <canvas id="ambient" aria-hidden="true"></canvas>
 {% if preview %}<div class="preview-bar">Vista previa: todas las puertas abiertas y nada queda guardado. <a href="/e/{{ cal.edit_token }}">Volver a editar</a></div>
@@ -67,5 +67,5 @@
 <canvas id="confetti" aria-hidden="true"></canvas>
 
 <script type="application/json" id="boot">{{ boot | tojson }}</script>
-<script src="/static/js/view.js?v=3"></script>
+<script src="/static/js/view.js?v=4"></script>
 {% endblock %}

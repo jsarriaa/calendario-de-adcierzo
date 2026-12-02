@@ -80,3 +80,39 @@ def test_delete():
     name, _ = save("n.mp3", "audio/mpeg", b"x")
     media.delete("cal1", name)
     assert media.path_for("cal1", name) is None
+
+
+# ---------------------------------------------------------------- imágenes por enlace
+
+import http.server
+import threading
+
+
+@pytest.fixture
+def local_server(monkeypatch, tmp_path):
+    monkeypatch.setattr(media, "ALLOW_PRIVATE_FETCH", True)
+    img = io.BytesIO()
+    Image.new("RGB", (50, 40), (1, 2, 3)).save(img, "PNG")
+    (tmp_path / "pic.png").write_bytes(img.getvalue())
+    (tmp_path / "nope.txt").write_text("hola")
+    handler = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(tmp_path), **k)  # noqa: E731
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def test_image_from_url(local_server):
+    name = media.save_image_from_url("cal1", local_server + "/pic.png")
+    assert media.path_for("cal1", name)
+    with pytest.raises(media.MediaError):
+        media.save_image_from_url("cal1", local_server + "/nope.txt")
+    with pytest.raises(media.MediaError):
+        media.save_image_from_url("cal1", local_server + "/no-existe.png")
+
+
+def test_url_safety():
+    for bad in ("ftp://x.com/a.png", "file:///etc/passwd", "javascript:alert(1)", "http://127.0.0.1/a.png",
+                "http://192.168.1.128:8765/salud", "http://localhost/a.png", "http://[::1]/a.png", ""):
+        with pytest.raises(media.MediaError):
+            media.fetch_url(bad)

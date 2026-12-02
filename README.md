@@ -17,14 +17,17 @@ Puede haber tantos calendarios como quieras, para quien quieras y para cualquier
 | Varias fotos | Fotos que se pasan tocando, como las stories de Instagram |
 | Puzzle | Una foto troceada en 9 piezas que hay que recomponer |
 | Nota de voz | Un audio subido o grabado desde el móvil en el propio editor |
-| Vídeo | Un vídeo corto |
+| Vídeo | Un enlace de YouTube o un vídeo corto subido |
 | Canción | Un enlace de YouTube o Spotify que se reproduce dentro de la página |
 | Vale | Un vale que se canjea con un botón; quien lo creó ve que se ha canjeado |
 | Rasca triple | Tres casillas para rascar que siempre dan premio: un vale |
 | Acertijo | Una pregunta con pista; el premio (texto y foto) solo aparece al acertar |
 | Número secreto | Apuesta del 1 al 10 y luego ve tu número |
+| Test | Una pregunta tipo Kahoot con 2 a 4 respuestas de colores, cada una con su imagen si quieres |
 | Misión | Le pides algo y te contesta con texto o una foto; lo ves en tu editor |
 | Gran final | La carta del último día y una galería con todas las fotos del mes |
+
+El cuestionario trae una idea para cada día (con un botón «Otra idea») y deja cambiar el tipo de regalo y escribir tu propia pregunta. Nada se rellena con textos genéricos: lo que no contestes queda pendiente y el editor te avisa hasta que lo completes. Las fotos se pueden subir o pegar como enlace de una imagen de internet.
 
 Cada regalo se abre con un gesto: tirar del lazo, deslizar, mantener pulsado o tocar 5 veces (automático o el que elijas). Cada regalo abierto da una pegatina para su álbum.
 
@@ -32,7 +35,6 @@ Otras cosas:
 
 - **Bloqueo real por fecha.** El servidor no entrega el contenido de una puerta ni sus archivos hasta que llega su día (hora de Madrid). Las respuestas de los acertijos nunca salen del servidor.
 - **Contraseña opcional** con pista, por calendario.
-- **Cuestionario que genera el calendario**: vuestra historia el día 1, vuestra canción el 4, un vale el 7, un acertijo el 10, un secreto el 15 y el gran final el último día. El resto se rellena con ideas que puedes cambiar.
 - **Entre 1 y 31 puertas**, con cualquier fecha de inicio: también sirve para una cuenta atrás de cumpleaños o un viaje.
 - **Cuatro estilos**: Navidad clásica, Nieve, Romántico y Noche estrellada.
 - **Vista previa** para el creador, con todas las puertas abiertas y sin marcar nada como visto.

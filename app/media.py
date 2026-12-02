@@ -120,3 +120,65 @@ def delete(cal_id: str, name: str | None) -> None:
 
 def delete_all(cal_id: str) -> None:
     shutil.rmtree(cal_dir(cal_id), ignore_errors=True)
+
+
+# ---------------------------------------------------------------- imágenes desde un enlace de internet
+
+ALLOW_PRIVATE_FETCH = False  # solo para los tests
+
+
+def _check_host(url: str):
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise MediaError("El enlace tiene que empezar por http:// o https://")
+    if ALLOW_PRIVATE_FETCH:
+        return
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+    except OSError as e:
+        raise MediaError("No encuentro esa web. Revisa el enlace.") from e
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise MediaError("Ese enlace no está permitido.")
+
+
+def fetch_url(url: str) -> bytes:
+    """Descarga un archivo de internet con límite de tamaño, sin llegar a la red local."""
+    import urllib.request
+
+    url = (url or "").strip()
+    _check_host(url)
+
+    class Redirects(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            _check_host(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    opener = urllib.request.build_opener(Redirects)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Adviento)", "Accept": "image/*,*/*;q=0.5"})
+    limit = config.MAX_UPLOAD_MB * 1024 * 1024
+    try:
+        with opener.open(req, timeout=12) as resp:
+            data = resp.read(limit + 1)
+    except MediaError:
+        raise
+    except Exception as e:
+        raise MediaError("No he podido descargar esa imagen. Prueba con otro enlace o súbela.") from e
+    if len(data) > limit:
+        raise MediaError(f"La imagen supera {config.MAX_UPLOAD_MB} MB.")
+    return data
+
+
+def save_image_from_url(cal_id: str, url: str) -> str:
+    """Descarga una imagen, la procesa como una subida normal y devuelve su nombre."""
+    raw, ext = process_image(fetch_url(url))
+    name = f"{secrets.token_hex(12)}.{ext}"
+    d = cal_dir(cal_id)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(raw)
+    return name

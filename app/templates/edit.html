@@ -15,16 +15,24 @@
     <div class="linkbox"><input id="editlink" type="text" readonly value="{{ edit_url }}"><button class="btn small ghost" type="button" data-copy="editlink">Copiar</button></div>
   </section>
 
+  {% if pending %}
+  <section class="sheet-page pending-box" aria-labelledby="pend-h">
+    <h2 id="pend-h">Te faltan {{ pending | length }} regalo{{ 's' if pending | length > 1 }} por completar</h2>
+    <p class="lead">Mientras estén pendientes, {{ cal.recipient_name }} verá «todavía se está envolviendo». El primero que se abre es el día {{ pending[0].day }} ({{ unlock_at[pending[0].day].day }}/{{ unlock_at[pending[0].day].month }}){% if unlocked[pending[0].day] %}, <strong>y ya está abierto</strong>{% endif %}.</p>
+    <a class="btn" href="/e/{{ cal.edit_token }}/d/{{ pending[0].day }}">Completar el día {{ pending[0].day }}</a>
+  </section>
+  {% endif %}
+
   <section class="sheet-page" aria-labelledby="doors-h">
     <h2 id="doors-h">Puertas</h2>
-    <p class="lead">Toca una para cambiar su contenido, subir una foto o grabar una nota de voz. Las marcadas como «idea automática» las ha rellenado el cuestionario.</p>
+    <p class="lead">Toca una para cambiar su contenido, subir una foto o grabar una nota de voz.</p>
     <ul class="door-list">
       {% for d in doors %}
       <li id="puerta-{{ d.day }}"><a href="/e/{{ cal.edit_token }}/d/{{ d.day }}">
         <span class="d">{{ d.day }}<small aria-hidden="true">{{ sticker(d.day) }}</small></span>
         <span><span class="t">{{ d.title or DOOR_TYPES[d.type] }}</span>
           <span class="meta">{{ DOOR_TYPES[d.type] }}{% if d.media %}, con {{ {'image':'foto','audio':'audio','video':'vídeo'}[d.data.media_kind] }}{% endif %}. Se abre el {{ unlock_at[d.day].day }}/{{ unlock_at[d.day].month }}.</span>
-        <span class="tags">{% if d.auto %}<span class="tag auto">idea automática</span>{% endif %}
+        <span class="tags">{% if d.data.pending %}<span class="tag pend">pendiente</span>{% endif %}
           {% if d.solved_at %}<span class="tag done">acertado</span>{% elif d.redeemed_at %}<span class="tag done">canjeado</span>{% elif d.opened_at %}<span class="tag done">abierta</span>{% endif %}{% if replies.get(d.day) %}<span class="tag reply">{{ replies[d.day] }} respuesta{{ 's' if replies[d.day] > 1 }}</span>{% endif %}</span></span>
       </a></li>
       {% endfor %}
@@ -70,5 +78,5 @@
     </form>
   </section>
 </main>
-<script src="/static/js/edit.js?v=2"></script>
+<script src="/static/js/edit.js?v=3"></script>
 {% endblock %}

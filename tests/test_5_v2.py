@@ -42,11 +42,11 @@ def test_gestures_and_stickers():
 
 
 def test_generator_new_types():
-    doors = logic.generate_doors({**FORM, "number_q": "¿Del 1 al 10?", "number": "7"}, 24)
+    doors = logic.generate_doors({**FORM, "d3_type": "numero", "d3_body": "¿Del 1 al 10?", "d3_number": "7"}, 24)
     by = {d["day"]: d for d in doors}
     assert by[3]["type"] == "numero" and by[3]["data"]["number"] == 7
-    kinds = {d["type"] for d in doors}
-    assert {"rasca", "mision"} <= kinds
+    kinds = {d["type"] for d in logic.generate_doors({}, 24)}
+    assert {"rasca", "mision", "vale", "carta"} <= kinds
 
 
 def test_stories_upload_and_remove(late):

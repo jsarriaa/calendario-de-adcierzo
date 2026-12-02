@@ -42,10 +42,12 @@ def test_song_embed():
 
 
 FULL = {
-    "recipient_name": "Ana", "story": "Nos conocimos en Zaragoza.", "song_url": "https://youtu.be/dQw4w9WgXcQ",
-    "voucher": "Vale por una escapada", "riddle_q": "¿Dónde fue nuestra primera cita?",
-    "riddle_a": "El Tubo | el tubo de Zaragoza", "riddle_hint": "Tapas", "secret": "Lloré con Coco.",
-    "final_letter": "Te quiero.",
+    "recipient_name": "Ana", "d1_body": "Nos conocimos en Zaragoza.",
+    "d4_type": "cancion", "d4_url": "https://youtu.be/dQw4w9WgXcQ",
+    "d7_type": "vale", "d7_body": "una escapada",
+    "d10_type": "acertijo", "d10_body": "¿Dónde fue nuestra primera cita?",
+    "d10_answers": "El Tubo | el tubo de Zaragoza", "d10_hint": "Tapas",
+    "d15_body": "Lloré con Coco.", "d24_body": "Te quiero.",
 }
 
 
@@ -54,26 +56,61 @@ def test_generate_24_structure():
     assert [d["day"] for d in doors] == list(range(1, 25))
     by = {d["day"]: d for d in doors}
     assert by[1]["title"] == "El día que empezó todo" and by[1]["auto"] == 0
-    assert by[4]["type"] == "cancion"
-    assert by[7]["type"] == "vale"
+    assert by[4]["type"] == "cancion" and by[4]["data"]["url"]
+    assert by[7]["type"] == "vale" and by[7]["title"] == "Vale por una escapada"
     assert by[10]["type"] == "acertijo" and by[10]["data"]["answers"] == ["El Tubo", "el tubo de Zaragoza"]
     assert by[15]["body"] == "Lloré con Coco."
     assert by[24]["type"] == "final" and by[24]["body"] == "Te quiero."
-    assert by[2]["auto"] == 1
+    # Lo no contestado queda pendiente, nunca con texto genérico
+    assert by[2]["auto"] == 1 and by[2]["data"]["pending"] and by[2]["body"] == ""
+    assert "Ana" in by[2]["data"]["prompt"]
+
+
+def test_pending_special_types_become_cartas():
+    doors = logic.generate_doors({"d3_type": "numero", "d3_body": "¿Del 1 al 10?"}, 24)  # sin número
+    assert doors[2]["type"] == "carta" and doors[2]["data"]["pending"]
+
+
+def test_custom_title_question_and_type():
+    doors = logic.generate_doors({"d2_type": "mision", "d2_title": "Mi título", "d2_q": "Mi propia pregunta",
+                                  "d2_body": "Mándame un audio"}, 24)
+    d = doors[1]
+    assert (d["type"], d["title"], d["data"]["prompt"], d["body"]) == ("mision", "Mi título", "Mi propia pregunta", "Mándame un audio")
+    # Un tipo que no se puede elegir en el cuestionario vuelve al de la idea
+    assert logic.generate_doors({"d2_type": "final", "d2_body": "x"}, 24)[1]["type"] != "final"
+
+
+def test_photo_only_doors():
+    doors = logic.generate_doors({"d14_type": "foto"}, 24, file_keys={"d14_file"})
+    assert doors[13]["type"] == "foto" and not doors[13]["data"].get("pending")
+    doors = logic.generate_doors({"d14_type": "foto", "d14_imgurl": "https://x.com/a.jpg"}, 24)
+    assert not doors[13]["data"].get("pending") and doors[13]["_imgurl"]
+    assert logic.generate_doors({"d14_type": "foto"}, 24)[13]["data"]["pending"]
+
+
+def test_test_type_options():
+    base = {"d5_type": "test", "d5_body": "¿Comida favorita?", "d5_opt1": "Pizza", "d5_opt3": "Sushi"}
+    d = logic.generate_doors({**base, "d5_correct": "3"}, 24)[4]
+    assert d["type"] == "test" and [o["text"] for o in d["data"]["options"]] == ["Pizza", "Sushi"]
+    assert d["data"]["correct"] == 1
+    assert logic.generate_doors(base, 24)[4]["data"]["pending"]  # sin correcta
+    d = logic.generate_doors({**base, "d5_optimg2": "https://x.com/a.jpg", "d5_correct": "2"}, 24)[4]
+    assert len(d["data"]["options"]) == 3 and d["data"]["correct"] == 1
 
 
 def test_generate_empty_answers_still_full():
-    doors = logic.generate_doors({}, 24, "amistad")
-    assert len(doors) == 24
-    assert doors[-1]["type"] == "final"
-    assert all(d["title"] for d in doors)
+    for rel in ("pareja", "amistad", "familia"):
+        doors = logic.generate_doors({}, 24, rel)
+        assert len(doors) == 24 and doors[-1]["type"] == "final"
+        assert all(d["title"] and d["data"]["pending"] and not d["body"] for d in doors)
 
 
-def test_generate_short_calendar_no_collisions():
-    for n in (1, 3, 5, 7, 12, 31):
+def test_generate_short_and_long_calendars():
+    for n in (1, 3, 5, 7, 12, 24, 31):
         doors = logic.generate_doors(FULL, n)
         assert [d["day"] for d in doors] == list(range(1, n + 1))
         assert doors[-1]["type"] == "final"
+        assert len({d["data"]["prompt"] for d in doors}) == n  # ninguna idea repetida
 
 
 def _door(day, typ, **kw):

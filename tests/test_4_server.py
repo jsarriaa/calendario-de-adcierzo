@@ -37,9 +37,12 @@ def new_client():
 FORM = {
     "invite_code": "turron", "sender_name": "Joan", "recipient_name": "Ana", "relation": "pareja",
     "start_date": "2026-12-01", "num_days": "24", "theme": "navidad", "intro": "Hola amor",
-    "story": "Nos conocimos en Zaragoza.", "riddle_q": "¿Primera cita?", "riddle_a": "El Tubo|tubo",
-    "riddle_hint": "Tapas", "riddle_reward": "¡Bien!", "voucher": "Vale por una escapada",
-    "song_url": "https://youtu.be/dQw4w9WgXcQ", "final_letter": "Te quiero",
+    "d1_body": "Nos conocimos en Zaragoza.",
+    "d10_type": "acertijo", "d10_body": "¿Primera cita?", "d10_answers": "El Tubo|tubo", "d10_hint": "Tapas",
+    "d10_reward": "¡Bien!",
+    "d7_type": "vale", "d7_body": "Vale por una escapada",
+    "d4_type": "cancion", "d4_url": "https://youtu.be/dQw4w9WgXcQ",
+    "d24_body": "Te quiero",
 }
 
 

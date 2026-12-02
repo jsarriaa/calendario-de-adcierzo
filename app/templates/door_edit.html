@@ -14,6 +14,7 @@
       {% for r in responses %}
       <li>
         {% if r.kind == 'numero' %}<p>Apostó por el <strong>{{ r.text }}</strong>{% if d.number %} (tu número era el {{ d.number }}){% endif %}.</p>
+        {% elif r.kind == 'test' %}{% set ch = r.text | int %}<p>Eligió «{{ (d.options[ch].text if d.options and ch < d.options | length else '?') or ('respuesta ' ~ (ch + 1)) }}»: {% if d.correct == ch %}<strong>¡acertó!</strong>{% else %}falló{% endif %}.</p>
         {% else %}
           {% if r.url %}<img src="{{ r.url }}" alt="Foto enviada por {{ cal.recipient_name }}">{% endif %}
           {% if r.text %}<p>{{ r.text }}</p>{% endif %}
@@ -29,6 +30,8 @@
     <h2>Puerta {{ door.day }} <span aria-hidden="true">{{ sticker(door.day) }}</span></h2>
     <p class="lead">Se abre el {{ unlock_at.day }}/{{ unlock_at.month }}/{{ unlock_at.year }} a medianoche. Al abrirla, {{ cal.recipient_name }} gana la pegatina {{ sticker(door.day) }} para su álbum.</p>
     {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    {% if d.pending %}<p class="note"><strong>Pendiente.</strong> {{ cal.recipient_name }} verá «todavía se está envolviendo» hasta que lo completes.{% if d.prompt %} Idea: {{ d.prompt }}{% endif %}</p>
+    {% elif d.prompt %}<p class="help">Idea de este día: {{ d.prompt }}</p>{% endif %}
 
     <label for="type">Qué hay detrás</label>
     <select id="type" name="type">
@@ -49,8 +52,8 @@
     <label for="body" data-label-for="body">Texto</label>
     <textarea id="body" name="body" rows="7">{{ door.body }}</textarea>
 
-    <div data-show="cancion">
-      <label for="url">Enlace de la canción<span class="help">YouTube o Spotify. Se reproduce dentro del calendario.</span></label>
+    <div data-show="cancion video">
+      <label for="url" data-label-for="url">Enlace de la canción<span class="help">YouTube o Spotify. Se reproduce dentro del calendario.</span></label>
       <input id="url" name="url" type="url" placeholder="https://" value="{{ d.url or '' }}">
     </div>
 
@@ -66,7 +69,27 @@
       <input id="number" name="number" type="number" min="1" max="10" value="{{ d.number or '' }}" style="max-width:8rem">
     </div>
 
-    <div data-show="acertijo numero">
+    <div data-show="test">
+      <p class="help">Escribe 2, 3 o 4 respuestas y marca la correcta. Cada una puede llevar una imagen (subida o con enlace).</p>
+      {% set kahoot = [('#E21B3C', '▲'), ('#1368CE', '◆'), ('#D89E00', '●'), ('#26890C', '■')] %}
+      <div class="opts">
+      {% for i in range(1, 5) %}
+        {% set o = (d.options or [])[i - 1] if (d.options or []) | length >= i else {} %}
+        <div class="opt" style="--k:{{ kahoot[i - 1][0] }}">
+          <span class="shape" aria-hidden="true">{{ kahoot[i - 1][1] }}</span>
+          <input type="text" name="opt{{ i }}" value="{{ o.text or '' }}" placeholder="Respuesta {{ i }}" aria-label="Respuesta {{ i }}">
+          <label class="ok"><input type="radio" name="correct" value="{{ i }}" {% if d.correct is not none and d.correct == i - 1 %}checked{% endif %} aria-label="La respuesta {{ i }} es la correcta"> ✓</label>
+          <details class="optimg" {% if o.img %}open{% endif %}><summary>Imagen</summary>
+            {% if o.img %}<img class="opt-thumb" src="/m/{{ cal.id }}/{{ o.img }}" alt="Imagen de la respuesta {{ i }}"><label class="check"><input type="checkbox" name="remove_optimg" value="{{ i }}"> Quitar</label>{% endif %}
+            <input type="url" name="optimg{{ i }}" placeholder="Enlace de una imagen (https://…)" aria-label="Enlace de imagen para la respuesta {{ i }}">
+            <input type="file" name="optfile{{ i }}" accept="image/*" aria-label="Foto para la respuesta {{ i }}">
+          </details>
+        </div>
+      {% endfor %}
+      </div>
+    </div>
+
+    <div data-show="acertijo numero test">
       <label for="reward" data-label-for="reward">Lo que verá al acertar</label>
       <textarea id="reward" name="reward" rows="3">{{ d.reward or '' }}</textarea>
     </div>
@@ -94,6 +117,8 @@
         <label class="check"><input type="checkbox" name="remove_media" value="1"> Quitar el archivo actual</label>
       {% endif %}
       <input id="file" name="file" type="file" accept="image/*,audio/*,video/*">
+      <label for="imgurl" class="sub">o pega el enlace de una imagen de internet</label>
+      <input id="imgurl" name="imgurl" type="url" placeholder="https://…">
       <span class="help">Hasta {{ max_mb }} MB. Las fotos se reducen y se les quitan los datos de ubicación.</span>
       <div class="recorder" data-show="audio">
         <button class="btn small ghost" type="button" id="rec">Grabar nota de voz</button>
@@ -115,5 +140,5 @@
     </div>
   </form>
 </main>
-<script src="/static/js/edit.js?v=2"></script>
+<script src="/static/js/edit.js?v=3"></script>
 {% endblock %}

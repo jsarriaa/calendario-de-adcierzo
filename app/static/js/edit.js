@@ -17,19 +17,21 @@
 
   const labels = {
     title: { vale: "Qué vale (ej.: «Vale por una cena»)", rasca: "El premio (ej.: «Vale por una cena»)", acertijo: "Título",
-      numero: "Título", final: "Título del final", mision: "Título" },
+      numero: "Título", final: "Título del final", mision: "Título", test: "Título (ej.: «¿Cuánto me conoces?»)" },
     body: { acertijo: "La pregunta del acertijo", vale: "Condiciones o detalles", rasca: "Condiciones o detalles",
       foto: "Pie de foto", fotos: "Texto que acompaña a las fotos", puzzle: "Texto que se ve al terminar el puzzle",
       audio: "Texto que acompaña al audio", video: "Texto que acompaña al vídeo", cancion: "Por qué esta canción",
       numero: "La pregunta (ej.: «Del 1 al 10, ¿cuánto me haces reír?»)", mision: "La misión o la pregunta que le haces",
+      test: "La pregunta del test",
       final: "Tu carta final" },
     file: { foto: "Foto", puzzle: "Foto del puzzle", audio: "Nota de voz o audio", video: "Vídeo",
       acertijo: "Foto de premio (se ve al acertar)", numero: "Foto de premio (se ve después de apostar)",
       carta: "Foto (opcional)", vale: "Imagen (opcional)", rasca: "Imagen (opcional, se ve tras rascar)",
       final: "Foto (opcional). Las fotos de los días anteriores se muestran solas." },
-    reward: { numero: "Lo que verá después de apostar" },
+    reward: { numero: "Lo que verá después de apostar", test: "Lo que verá después de contestar" },
+    url: { video: "Enlace del vídeo de YouTube (o sube el vídeo abajo)" },
   };
-  const defaults = { title: "Título", body: "Texto", file: "Archivo", reward: "Lo que verá al acertar" };
+  const defaults = { title: "Título", body: "Texto", file: "Archivo", reward: "Lo que verá al acertar", url: "Enlace de la canción" };
   const help = {
     carta: "Un texto, con una foto si quieres.",
     foto: "Una foto. Puede verse directamente, tener que rascarla o revelarse como una polaroid.",
@@ -40,6 +42,8 @@
     mision: "Le pides algo y puede contestarte con texto o con una foto. Verás sus respuestas aquí.",
     vale: "Un vale que canjea con un botón. Verás aquí cuándo lo ha canjeado.",
     acertijo: "Tiene que acertar la respuesta para ver el premio.",
+    test: "Como un Kahoot: elige entre 2 y 4 respuestas de colores. Verás aquí qué contestó.",
+    video: "Pega un enlace de YouTube o sube un vídeo corto.",
   };
 
   function sync() {

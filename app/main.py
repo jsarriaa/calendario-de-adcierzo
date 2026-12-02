@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import config, db, logic, media, security
+from . import config, db, logic, media, prompts, security
 
 BASE = Path(__file__).resolve().parent
 app = FastAPI(title="Adviento", docs_url=None, redoc_url=None, openapi_url=None)
@@ -115,12 +115,36 @@ def shuffled_order(cal_id: str, n: int) -> list[int]:
     return days
 
 
+def clean_data(data: dict) -> dict:
+    """Quita los campos auxiliares del generador (los que empiezan por _)."""
+    out = {k: v for k, v in data.items() if not k.startswith("_")}
+    if "options" in out:
+        out["options"] = [{"text": o.get("text", ""), "img": o.get("img")} for o in out["options"]]
+    return out
+
+
 def insert_doors(conn, cal_id: str, doors: list[dict]):
+    """Inserta puertas nuevas (sin archivos)."""
     conn.executemany(
         "INSERT INTO doors (calendar_id, day, type, title, body, data, auto) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [(cal_id, d["day"], d["type"], d["title"], d["body"], json.dumps(d["data"], ensure_ascii=False), d["auto"])
-         for d in doors],
+        [(cal_id, d["day"], d["type"], d["title"], d["body"], json.dumps(clean_data(d["data"]), ensure_ascii=False),
+          d["auto"]) for d in doors],
     )
+
+
+async def store_media(cal_id: str, upload=None, url: str = "", images_only: bool = True) -> tuple[str | None, str | None]:
+    """Guarda un archivo subido o una imagen de un enlace. Devuelve (nombre, tipo) o lanza MediaError."""
+    if upload is not None and getattr(upload, "filename", ""):
+        name, kind = await media.save_upload(cal_id, upload)
+        if images_only and kind != "image":
+            media.delete(cal_id, name)
+            raise media.MediaError("Aquí solo se pueden poner fotos.")
+        return name, kind
+    if url:
+        from starlette.concurrency import run_in_threadpool
+
+        return await run_in_threadpool(media.save_image_from_url, cal_id, url), "image"
+    return None, None
 
 
 # ---------------------------------------------------------------- portada y cuestionario
@@ -130,21 +154,34 @@ def home(request: Request):
     return templates.TemplateResponse(request, "home.html", {})
 
 
+def quiz_boot(form: dict) -> dict:
+    """Datos para que new.js monte las preguntas de cada día."""
+    keep = ("type", "title", "q", "help", "day", "prio", "extra")
+    return {
+        "plans": {rel: [{k: p[k] for k in keep} for p in plist] for rel, plist in prompts.PROMPTS.items()},
+        "ideas": {t: [{"title": a, "q": b} for a, b in ideas] for t, ideas in prompts.IDEAS.items()},
+        "types": {t: logic.DOOR_TYPES[t] for t in prompts.QUIZ_TYPES},
+        "form": {k: v for k, v in form.items() if k != "password"},
+    }
+
+
 @app.get("/nuevo", response_class=HTMLResponse)
 def new_form(request: Request):
     return templates.TemplateResponse(request, "new.html", {
-        "need_code": bool(config.INVITE_CODE), "default_start": default_start(), "error": None, "form": {}})
+        "need_code": bool(config.INVITE_CODE), "default_start": default_start(), "error": None, "form": {},
+        "qboot": quiz_boot({})})
 
 
 @app.post("/nuevo")
 async def new_create(request: Request):
-    form = dict(await request.form())
-    form = {k: v for k, v in form.items() if isinstance(v, str)}
+    raw = await request.form()
+    form = {k: v for k, v in raw.items() if isinstance(v, str)}
+    files = {k: v for k, v in raw.items() if not isinstance(v, str) and getattr(v, "filename", "")}
 
     def fail(msg):
         return templates.TemplateResponse(request, "new.html", {
-            "need_code": bool(config.INVITE_CODE), "default_start": default_start(), "error": msg, "form": form},
-            status_code=400)
+            "need_code": bool(config.INVITE_CODE), "default_start": default_start(), "error": msg, "form": form,
+            "qboot": quiz_boot(form)}, status_code=400)
 
     if not security.create_limiter.allow(client_ip(request)):
         return fail("Demasiados calendarios creados desde aquí. Prueba dentro de un rato.")
@@ -163,7 +200,7 @@ async def new_create(request: Request):
     pw = form.get("password", "").strip()
 
     cal_id, token = security.new_id(), security.new_token()
-    title = form.get("title", "").strip() or f"{num_days} puertas para {recipient}"
+    title = form.get("title", "").strip() or f"{num_days} regalos para {recipient}"
     with db.tx() as conn:
         conn.execute(
             "INSERT INTO calendars (id, edit_token, sender_name, recipient_name, relation, title, intro, start_date,"
@@ -173,8 +210,36 @@ async def new_create(request: Request):
              config.DEFAULT_TZ, theme, security.hash_password(security.normalize(pw)) if pw else None,
              form.get("password_hint", "").strip(), now_utc()),
         )
-        insert_doors(conn, cal_id, logic.generate_doors(form, num_days, relation))
-    resp = RedirectResponse(f"/e/{token}?nuevo=1", status_code=303)
+        doors = logic.generate_doors(form, num_days, relation, set(files))
+        insert_doors(conn, cal_id, doors)
+        failed = 0
+        for door in doors:  # fotos, vídeos e imágenes de enlaces que venían con las respuestas
+            data, changed, main_name = door["data"], False, None
+            try:
+                main_name, kind = await store_media(cal_id, files.get(door["_file"]), door["_imgurl"],
+                                                   images_only=door["type"] != "video")
+                if main_name:
+                    data["media_kind"], changed = kind, True
+            except media.MediaError:
+                failed += 1
+            for opt in data.get("options", []):
+                try:
+                    opt["img"], _ = await store_media(cal_id, files.get(opt["_file"]), opt["_imgurl"])
+                    changed = changed or bool(opt["img"])
+                except media.MediaError:
+                    failed += 1
+            if changed:
+                conn.execute("UPDATE doors SET media = COALESCE(?, media), data = ? WHERE calendar_id = ? AND day = ?",
+                             (main_name, json.dumps(clean_data(data), ensure_ascii=False), cal_id, door["day"]))
+        try:
+            cover, _ = await store_media(cal_id, files.get("f_cover"), form.get("cover_url", "").strip())
+            if cover:
+                conn.execute("UPDATE calendars SET cover = ? WHERE id = ?", (cover, cal_id))
+        except media.MediaError:
+            failed += 1
+    extra = (f"&error={failed}+archivo{'s' if failed > 1 else ''}+no+se+han+podido+guardar.+"
+             "Revisa+las+puertas+pendientes" if failed else "")
+    resp = RedirectResponse(f"/e/{token}?nuevo=1{extra}", status_code=303)
     set_cookie(resp, editor_cookie(cal_id), token)
     return resp
 
@@ -192,7 +257,7 @@ def edit(request: Request, token: str, nuevo: int = 0, error: str = ""):
     base = config.PUBLIC_URL or str(request.base_url).rstrip("/")
     resp = templates.TemplateResponse(request, "edit.html", {
         "cal": cal, "doors": doors, "share_url": f"{base}/c/{cal['id']}", "edit_url": f"{base}/e/{token}",
-        "nuevo": nuevo, "error": error, "replies": replies, "cover_url": logic.media_url(cal["id"], cal["cover"]), "unlocked": {d["day"]: logic.is_unlocked(cal, d["day"]) for d in doors},
+        "nuevo": nuevo, "error": error, "replies": replies, "pending": logic.pending_doors(doors), "cover_url": logic.media_url(cal["id"], cal["cover"]), "unlocked": {d["day"]: logic.is_unlocked(cal, d["day"]) for d in doors},
         "unlock_at": {d["day"]: logic.unlock_at(cal, d["day"]) for d in doors}})
     set_cookie(resp, editor_cookie(cal["id"]), token)
     return resp
@@ -278,8 +343,7 @@ def delete_responses(conn, cid: str, day: int | None = None):
 
 
 def delete_door_files(conn, cid: str, door: dict):
-    media.delete(cid, door["media"])
-    for name in door["data"].get("photos", []):
+    for name in logic.door_files(door):
         media.delete(cid, name)
     delete_responses(conn, cid, door["day"])
 
@@ -305,7 +369,12 @@ async def save_door(
     token: str, day: int,
     type: str = Form(...), title: str = Form(""), body: str = Form(""), url: str = Form(""),
     answers: str = Form(""), hint: str = Form(""), reward: str = Form(""), reveal: str = Form("normal"),
-    gesture: str = Form("auto"), number: str = Form(""),
+    gesture: str = Form("auto"), number: str = Form(""), imgurl: str = Form(""), correct: str = Form(""),
+    opt1: str = Form(""), opt2: str = Form(""), opt3: str = Form(""), opt4: str = Form(""),
+    optimg1: str = Form(""), optimg2: str = Form(""), optimg3: str = Form(""), optimg4: str = Form(""),
+    optfile1: UploadFile | None = File(None), optfile2: UploadFile | None = File(None),
+    optfile3: UploadFile | None = File(None), optfile4: UploadFile | None = File(None),
+    remove_optimg: list[str] = Form([]),
     remove_media: str = Form(""), file: UploadFile | None = File(None),
     photos: list[UploadFile] | None = File(None), remove_photos: list[str] = Form([]),
 ):
@@ -323,18 +392,50 @@ async def save_door(
             return RedirectResponse(f"/e/{token}/d/{day}?error={msg}", status_code=303)
 
         data = dict(door["data"])
+        data.pop("pending", None)  # al guardarla ya está personalizada
         new_media = door["media"]
         if remove_media:
             media.delete(cal["id"], door["media"])
             new_media = None
             data.pop("media_kind", None)
-        if file is not None and file.filename:
+        if (file is not None and file.filename) or imgurl.strip():
             try:
-                name, kind = await media.save_upload(cal["id"], file)
+                name, kind = await store_media(cal["id"], file, imgurl.strip(), images_only=False)
             except media.MediaError as e:
                 return fail(e)
             media.delete(cal["id"], door["media"])
             new_media, data["media_kind"] = name, kind
+        # opciones del test
+        old_opts = data.get("options", [])
+        opts = []
+        for i, (text, ourl, up) in enumerate(zip((opt1, opt2, opt3, opt4), (optimg1, optimg2, optimg3, optimg4),
+                                                 (optfile1, optfile2, optfile3, optfile4)), start=1):
+            img = old_opts[i - 1].get("img") if i - 1 < len(old_opts) else None
+            if img and str(i) in remove_optimg:
+                media.delete(cal["id"], img)
+                img = None
+            try:
+                new_img, _ = await store_media(cal["id"], up, ourl.strip())
+            except media.MediaError as e:
+                return fail(f"Respuesta {i}: {e}")
+            if new_img:
+                media.delete(cal["id"], img)
+                img = new_img
+            opts.append({"text": text.strip(), "img": img})
+        if type != "test":
+            for o in opts:
+                media.delete(cal["id"], o["img"])
+            opts = []
+        filled = [o for o in opts if o["text"] or o["img"]]
+        for o in opts:
+            if o not in filled:
+                media.delete(cal["id"], o["img"])
+        try:
+            chosen = opts[int(correct) - 1] if correct else None
+        except (ValueError, IndexError):
+            chosen = None
+        data["options"] = filled
+        data["correct"] = filled.index(chosen) if chosen in filled else None
         # varias fotos (stories)
         kept = [n for n in data.get("photos", []) if n not in set(remove_photos)]
         for n in set(data.get("photos", [])) - set(kept):
@@ -377,6 +478,8 @@ async def save_door(
             return fail("Un puzzle necesita una foto")
         if type == "fotos" and not kept:
             return fail("Sube al menos una foto")
+        if type == "test" and (len(filled) < 2 or data["correct"] is None):
+            return fail("Un test necesita al menos dos respuestas y marcar la correcta")
         conn.execute(
             "UPDATE doors SET type = ?, title = ?, body = ?, media = ?, data = ?, auto = 0"
             " WHERE calendar_id = ? AND day = ?",
@@ -578,12 +681,38 @@ async def api_mission(request: Request, cal_id: str, day: int, preview: int = 0,
         conn.close()
 
 
+@app.post("/api/c/{cal_id}/puerta/{day}/test")
+async def api_test(request: Request, cal_id: str, day: int, preview: int = 0):
+    payload = await request.json()
+    conn, cal, door, preview = _door_for_api(request, cal_id, day, bool(preview))
+    try:
+        if door["type"] != "test":
+            raise HTTPException(400, "Esta puerta no es un test.")
+        try:
+            choice = int(payload.get("choice"))
+        except (TypeError, ValueError):
+            choice = -1
+        if not 0 <= choice < len(door["data"].get("options", [])):
+            raise HTTPException(400, "Elige una de las respuestas.")
+        responses = db.get_responses(conn, cal_id, day)
+        if not any(r["kind"] == "test" for r in responses):  # solo cuenta la primera
+            row = {"kind": "test", "text": str(choice), "media": None, "created_at": now_utc()}
+            if not preview:
+                conn.execute("INSERT INTO responses (calendar_id, day, kind, text, created_at) VALUES (?, ?, ?, ?, ?)",
+                             (cal_id, day, "test", str(choice), row["created_at"]))
+                conn.commit()
+            responses.append(row)
+        return logic.public_door(cal, door, [], preview=preview, responses=responses)
+    finally:
+        conn.close()
+
+
 def media_owner(conn, cal, name: str):
     """Qué es un archivo: ('cover', None), ('door', puerta), ('response', puerta) o None."""
     if cal["cover"] == name:
         return "cover", None
     for door in db.get_doors(conn, cal["id"]):
-        if door["media"] == name or name in door["data"].get("photos", []):
+        if name in logic.door_files(door):
             return "door", door
     r = conn.execute("SELECT day FROM responses WHERE calendar_id = ? AND media = ?", (cal["id"], name)).fetchone()
     if r:

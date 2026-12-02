@@ -336,6 +336,19 @@
       case "mision": out.push(title, mission(door)); return out;
       case "fotos": out.push(title, stories(door.photos || []), body); return out;
       case "puzzle": out.push(title, puzzle(door, body)); return out;
+      case "test": out.push(title, quiz(door)); return out;
+      case "pendiente":
+        out.length = 1;
+        out.push(el("h2", { id: "sheet-title", text: "Todavía se está envolviendo" }),
+          el("p", { class: "body", text: `${boot.sender} aún está preparando este regalo. Vuelve dentro de un rato. 🎀` }));
+        return out;
+      case "video":
+        out.push(title);
+        if (door.embed) out.push(el("iframe", { class: "embed yt", src: door.embed, title: door.title || "Vídeo",
+          allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", loading: "lazy" }));
+        else if (door.url) out.push(el("a", { class: "btn", href: door.url, target: "_blank", rel: "noopener noreferrer", text: "Ver el vídeo" }));
+        out.push(mediaNode(door), body);
+        return out;
       case "cancion": {
         out.push(title, body);
         if (door.embed) {
@@ -398,6 +411,41 @@
       out.push(hb);
     }
     return out;
+  }
+
+  function quiz(door) {
+    const KAHOOT = [["#E21B3C", "▲"], ["#1368CE", "◆"], ["#D89E00", "●"], ["#26890C", "■"]];
+    const wrap = el("div", { class: "quiz-wrap" });
+    const paint = (d) => {
+      const tiles = el("div", { class: "quiz" }, (d.options || []).map((o, i) => {
+        const cls = ["tile"];
+        if (d.played) cls.push(i === d.correct ? "right" : i === d.choice ? "wrong" : "dim");
+        return el("button", {
+          type: "button", class: cls.join(" "), style: `--k:${KAHOOT[i][0]}`, disabled: d.played || null,
+          "aria-label": `${o.text || "Respuesta " + (i + 1)}${d.played && i === d.correct ? ", correcta" : ""}`,
+          onclick: () => pick(i),
+        }, o.img ? el("img", { src: o.img, alt: "" }) : null,
+          el("span", { class: "tl" }, el("b", { "aria-hidden": "true", text: KAHOOT[i][1] }), o.text || ""));
+      }));
+      const nodes = [door.body ? el("p", { class: "quiz-q", text: door.body }) : null, tiles];
+      if (d.played) {
+        const ok = d.choice === d.correct;
+        nodes.push(el("p", { class: `quiz-verdict ${ok ? "ok" : "ko"}`, text: ok ? "¡Correcto!" : `¡Casi! Era «${d.options[d.correct]?.text || "la marcada"}».` }));
+        if (d.reward) nodes.push(el("p", { class: "reward", text: d.reward }));
+      } else {
+        nodes.push(el("p", { class: "tip", text: "Solo vale la primera respuesta." }));
+      }
+      wrap.replaceChildren(...nodes.filter(Boolean));
+    };
+    const pick = async (i) => {
+      try {
+        const d = await api(`${door.day}/test`, { method: "POST", body: JSON.stringify({ choice: i }) });
+        paint(d);
+        if (d.choice === d.correct) confetti(); else vibrate([40, 60, 40]);
+      } catch (err) { toast(err.message); }
+    };
+    paint(door);
+    return wrap;
   }
 
   function secretNumber(door) {
