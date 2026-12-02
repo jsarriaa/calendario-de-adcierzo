@@ -48,7 +48,17 @@ Tests: `pip install -r requirements-dev.txt && pytest`
 
 ## Instalarlo en la Raspberry Pi
 
-Funciona en cualquier Pi con Raspberry Pi OS Bookworm (Python 3.11) o posterior. Hay dos formas; la primera es la más sencilla.
+Funciona en cualquier Pi con Raspberry Pi OS Bookworm (Python 3.11) o posterior.
+
+**Instalación en un comando** (también sirve para actualizar; no toca tu `.env` ni tus datos):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jsarriaa/calendario-de-adcierzo/main/deploy/install.sh | bash
+```
+
+Instala lo que falte, clona el repo en `~/adviento`, crea el entorno de Python, genera un `.env` con un código de invitación aleatorio y deja el servicio de systemd en marcha con tu usuario.
+
+Si prefieres hacerlo a mano, hay dos formas:
 
 ### Opción A: con un servicio de systemd
 
